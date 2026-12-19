@@ -63,6 +63,7 @@ import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CategoryMatchesScreen
 import com.example.ui.screens.DailySpinScreen
 import com.example.ui.screens.DeveloperInfoScreen
+import com.example.ui.screens.FirebaseSetupScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.InviteFriendsScreen
@@ -107,7 +108,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val context = LocalContext.current
-            val prefs = remember(context) { PreferencesManager(context) }
+            val prefs = remember(context) { PreferencesManager(context.applicationContext) }
             val isDark by prefs.isDarkTheme.collectAsStateWithLifecycle(initialValue = false)
             val language by prefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.ENGLISH)
             val scope = rememberCoroutineScope()
@@ -134,25 +135,67 @@ private fun BanglaMasterRoot(
     onSetDarkTheme: (Boolean) -> Unit,
     onToggleLanguage: () -> Unit
 ) {
+    val context = LocalContext.current
     var showSplash by remember { mutableStateOf(true) }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
-    }
+    var firebaseReady by remember(context) { mutableStateOf(isFirebaseReady(context)) }
 
     if (showSplash) {
         SplashScreen(onFinished = { showSplash = false })
         return
     }
 
+    if (!firebaseReady) {
+        FirebaseSetupScreen(onRetry = { firebaseReady = isFirebaseReady(context) })
+        return
+    }
+
+    FirebaseAuthGate(
+        isDark = isDark,
+        onSetDarkTheme = onSetDarkTheme,
+        onToggleLanguage = onToggleLanguage
+    )
+}
+
+@Composable
+private fun FirebaseAuthGate(
+    isDark: Boolean,
+    onSetDarkTheme: (Boolean) -> Unit,
+    onToggleLanguage: () -> Unit
+) {
+    var currentUser by remember {
+        mutableStateOf(
+            try {
+                Firebase.auth.currentUser
+            } catch (_: Exception) {
+                null
+            }
+        )
+    }
+
+    DisposableEffect(Unit) {
+        val auth = try {
+            Firebase.auth
+        } catch (_: Exception) {
+            null
+        }
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth?.addAuthStateListener(listener)
+        onDispose { auth?.removeAuthStateListener(listener) }
+    }
+
     val user = currentUser
     if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+        AuthScreen(
+            onAuthSuccess = {
+                currentUser = try {
+                    Firebase.auth.currentUser
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        )
     } else {
         key(user.uid) {
             AuthenticatedArenaApp(

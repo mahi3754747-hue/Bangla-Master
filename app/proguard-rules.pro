@@ -28,5 +28,10 @@
 -dontwarn io.grpc.**
 -keep class kotlin.Metadata { *; }
 -dontwarn kotlin.Metadata
+-keep class androidx.datastore.** { *; }
+-dontwarn androidx.datastore.**
+-keep class com.google.protobuf.** { *; }
+-dontwarn com.google.protobuf.**
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
 -dontwarn java.lang.instrument.**
 -dontwarn javax.annotation.**

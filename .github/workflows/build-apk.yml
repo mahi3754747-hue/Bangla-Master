@@ -67,9 +67,14 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "Restored app/google-services.json from GitHub Secret."
+            if python3 -c "import json; json.load(open('app/google-services.json'))" 2>/dev/null; then
+              echo "Restored valid app/google-services.json from GitHub Secret."
+            else
+              echo "::warning::GOOGLE_SERVICES_JSON secret is not valid JSON; removing it so the build can proceed."
+              rm -f app/google-services.json
+            fi
           elif [ ! -f app/google-services.json ]; then
-            echo "::warning::app/google-services.json is missing from the repo. APK will still build and install; add GOOGLE_SERVICES_JSON secret in GitHub Settings to enable Firebase Sign-In/DB."
+            echo "::warning::app/google-services.json is missing from the repo. APK will open safely with setup instructions until GOOGLE_SERVICES_JSON secret is added."
           fi
 
       - name: Build optimized Release APK
@@ -109,8 +114,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: Bangla Master APK v1.1
-          body: Bangla Master v1.1 (দ্রুত ইন্সটলের জন্য অপ্টিমাইজড APK) — পুরনো অ্যাপ থাকলে আনইন্সটল করে নতুন APK ইন্সটল করুন।
+          name: Bangla Master APK v1.2
+          body: Bangla Master v1.2 (ক্র্যাশ ফিক্সড ও অপ্টিমাইজড APK) — পুরনো অ্যাপ থাকলে আনইন্সটল করে নতুন APK ইন্সটল করুন।
           files: Bangla-Master.apk
           make_latest: true
         env:
