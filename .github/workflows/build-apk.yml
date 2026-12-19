@@ -2,8 +2,10 @@ name: Build Bangla Master APK
 
 on:
   push:
-    branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -12,11 +14,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -29,7 +31,7 @@ jobs:
       - name: Prepare debug keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+            tr -d '\r\n\t ' < debug.keystore.base64 | base64 -d > debug.keystore
           elif [ ! -f debug.keystore ]; then
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
@@ -37,9 +39,23 @@ jobs:
       - name: Build Debug APK
         run: gradle :app:assembleDebug --no-daemon
 
-      - name: Upload Bangla Master APK
+      - name: Copy APK with clean name
+        run: cp app/build/outputs/apk/debug/app-debug.apk Bangla-Master.apk
+
+      - name: Upload Bangla Master APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Bangla-Master-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: Bangla-Master.apk
           retention-days: 30
+
+      - name: Publish Direct APK to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: Bangla Master APK
+          body: Bangla Master সর্বশেষ APK ডাউনলোড করুন নিচে থেকে।
+          files: Bangla-Master.apk
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
