@@ -30,14 +30,36 @@ jobs:
             yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Prepare debug keystore
+      - name: Prepare release signing keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            tr -d '\r\n\t ' < debug.keystore.base64 | base64 -d > debug.keystore
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          KEYSTORE_PATH="$PWD/my-upload-key.jks"
+          STORE_PASS="${STORE_PASSWORD:-BanglaMaster2026!}"
+          KEY_PASS="${KEY_PASSWORD:-$STORE_PASS}"
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 -d > "$KEYSTORE_PATH"
+            echo "Restored release keystore from GitHub Secret."
+          else
+            rm -f "$KEYSTORE_PATH"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass "$STORE_PASS" \
+              -alias upload \
+              -keypass "$KEY_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Bangla Master,O=Bangla Master,C=BD"
+            echo "Generated temporary release upload keystore."
           fi
-          ls -la debug.keystore
+          echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
 
       - name: Restore google-services.json (if configured)
         env:
@@ -47,18 +69,34 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
             echo "Restored app/google-services.json from GitHub Secret."
           elif [ ! -f app/google-services.json ]; then
-            echo "::warning::app/google-services.json is missing from the repo. APK will still build and download; add GOOGLE_SERVICES_JSON secret in GitHub Settings to enable Firebase Sign-In/DB."
+            echo "::warning::app/google-services.json is missing from the repo. APK will still build and install; add GOOGLE_SERVICES_JSON secret in GitHub Settings to enable Firebase Sign-In/DB."
           fi
 
-      - name: Build Debug APK
+      - name: Build optimized Release APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Copy APK with clean name
+      - name: Ensure v1+v2+v3 signing and verify 16KB alignment
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Bangla-Master.apk
-          ls -lh Bangla-Master.apk
+          SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          OUT_APK="Bangla-Master.apk"
+          APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)"
+          ZIPALIGN="$(find "$ANDROID_SDK_ROOT/build-tools" -name zipalign -type f 2>/dev/null | sort -V | tail -n 1)"
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE_PATH" \
+            --ks-key-alias upload \
+            --ks-pass "env:STORE_PASSWORD" \
+            --key-pass "env:KEY_PASSWORD" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$OUT_APK" \
+            "$SRC_APK"
+          "$APKSIGNER" verify --verbose "$OUT_APK"
+          "$ZIPALIGN" -c -P 16 4 "$OUT_APK"
+          ls -lh "$OUT_APK"
+          sha256sum "$OUT_APK"
 
       - name: Upload Bangla Master APK Artifact
         uses: actions/upload-artifact@v4
@@ -71,8 +109,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: Bangla Master APK
-          body: Bangla Master সর্বশেষ APK ডাউনলোড করুন নিচে থেকে।
+          name: Bangla Master APK v1.1
+          body: Bangla Master v1.1 (দ্রুত ইন্সটলের জন্য অপ্টিমাইজড APK) — পুরনো অ্যাপ থাকলে আনইন্সটল করে নতুন APK ইন্সটল করুন।
           files: Bangla-Master.apk
           make_latest: true
         env:
