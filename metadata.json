@@ -1,0 +1,6 @@
+{
+  "name": "Bangla Master",
+  "description": "Competitive mobile esports tournament app for Bangladesh with daily Free Fire, Clash Squad, Lone Wolf, and Ludo matches, live room details, leaderboards, and wallet tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

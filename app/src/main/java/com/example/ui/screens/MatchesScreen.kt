@@ -1,0 +1,281 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.GameCategory
+import com.example.data.MatchRegistration
+import com.example.data.Tournament
+import com.example.data.TournamentCatalog
+import com.example.ui.components.TournamentCard
+import com.example.ui.components.formatBdt
+import com.example.ui.theme.AmberGold
+import com.example.ui.theme.DarkBorder
+import com.example.ui.theme.DarkCard
+import com.example.ui.theme.DarkElevated
+import com.example.ui.theme.DarkShell
+import com.example.ui.theme.EmeraldAction
+import com.example.ui.theme.SunsetOrange
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+@Composable
+fun MyMatchesScreen(
+    registrations: List<MatchRegistration>,
+    onTournamentClick: (Tournament) -> Unit,
+    onCopyMessage: (String) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(DarkShell)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(vertical = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "MY MATCHES",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                ),
+                color = TextPrimary
+            )
+        }
+
+        if (registrations.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(bottom = 90.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No Matches Found",
+                    color = TextSecondary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Normal,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(registrations, key = { it.id.ifBlank { it.tournamentId } }) { reg ->
+                    val matchedTournament = TournamentCatalog.tournaments.firstOrNull { it.id == reg.tournamentId }
+                    Surface(
+                        onClick = { if (matchedTournament != null) onTournamentClick(matchedTournament) },
+                        color = DarkCard,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, EmeraldAction.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = reg.tournamentTitle,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = TextPrimary
+                                    )
+                                    Text(
+                                        text = "${reg.scheduleLabel} • ${reg.mapName} • Slot #${reg.slotNumber}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Surface(
+                                    color = EmeraldAction,
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = "JOINED",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(DarkElevated)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.Key, contentDescription = null, tint = AmberGold, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "ID: ${reg.roomId}",
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                        Text(
+                                            text = "PASS: ${reg.roomPassword}",
+                                            color = AmberGold,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString("ID: ${reg.roomId} | Pass: ${reg.roomPassword}"))
+                                        onCopyMessage("Room ID & Password copied!")
+                                    },
+                                    modifier = Modifier.testTag("copy_room_${reg.tournamentId}")
+                                ) {
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Room ID", tint = TextPrimary)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("IGN: ${reg.ign}", color = TextMuted, fontSize = 12.sp)
+                                Text("Entry: ${if (reg.entryFee == 0L) "FREE" else formatBdt(reg.entryFee)}", color = SunsetOrange, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CategoryMatchesScreen(
+    category: GameCategory,
+    registrations: List<MatchRegistration>,
+    onBack: () -> Unit,
+    onTournamentClick: (Tournament) -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    val joinedIds = registrations.map { it.tournamentId }.toSet()
+    val filtered = TournamentCatalog.tournaments.filter { it.category == category }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(DarkShell)
+    ) {
+        Surface(color = DarkCard, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("category_matches_back")) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                }
+                Column {
+                    Text(
+                        text = category.title,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "${filtered.size} active rooms • ${category.subtitle}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AmberGold
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (filtered.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 80.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("No Matches Found", color = TextSecondary, fontSize = 16.sp)
+                    }
+                }
+            } else {
+                items(filtered, key = { it.id }) { match ->
+                    TournamentCard(
+                        tournament = match,
+                        isJoined = joinedIds.contains(match.id),
+                        onClick = { onTournamentClick(match) }
+                    )
+                }
+            }
+        }
+    }
+}

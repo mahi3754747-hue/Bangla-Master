@@ -1,0 +1,221 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Esports player profile, linked game IDs, mobile number, wallet balances, and competitive statistics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "ign": { "type": "string" },
+        "ffUid": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "teamName": { "type": "string" },
+        "walletBalance": { "type": "integer" },
+        "depositBalance": { "type": "integer" },
+        "winningBalance": { "type": "integer" },
+        "totalMatches": { "type": "integer" },
+        "totalKills": { "type": "integer" },
+        "totalWins": { "type": "integer" },
+        "totalEarnings": { "type": "integer" },
+        "referralCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "email",
+        "ign",
+        "ffUid",
+        "walletBalance",
+        "depositBalance",
+        "winningBalance",
+        "totalMatches",
+        "totalKills",
+        "totalWins",
+        "totalEarnings",
+        "referralCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchRegistration": {
+      "title": "MatchRegistration",
+      "description": "A user's registration entry for a tournament match including room credentials.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "tournamentId": { "type": "string" },
+        "tournamentTitle": { "type": "string" },
+        "gameMode": { "type": "string" },
+        "mapName": { "type": "string" },
+        "matchType": { "type": "string" },
+        "entryFee": { "type": "integer" },
+        "prizePool": { "type": "integer" },
+        "perKill": { "type": "integer" },
+        "scheduleLabel": { "type": "string" },
+        "slotNumber": { "type": "integer" },
+        "ign": { "type": "string" },
+        "ffUid": { "type": "string" },
+        "status": { "type": "string", "enum": ["REGISTERED", "LIVE", "COMPLETED"] },
+        "roomId": { "type": "string" },
+        "roomPassword": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "tournamentId",
+        "tournamentTitle",
+        "gameMode",
+        "mapName",
+        "matchType",
+        "entryFee",
+        "prizePool",
+        "perKill",
+        "scheduleLabel",
+        "slotNumber",
+        "ign",
+        "ffUid",
+        "status",
+        "roomId",
+        "roomPassword",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable wallet ledger entry for deposits, withdrawals, entry fees, winnings, and top-ups.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["DEPOSIT", "WITHDRAW", "ENTRY_FEE", "WINNING", "TOP_UP", "BONUS"] },
+        "amount": { "type": "integer" },
+        "method": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "trxId": { "type": "string" },
+        "invoiceId": { "type": "string" },
+        "status": { "type": "string", "enum": ["COMPLETED", "PENDING", "REJECTED"] },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "type",
+        "amount",
+        "method",
+        "status",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "User notification item for room releases, registrations, wallet updates, and promos.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string", "enum": ["ROOM", "MATCH", "WALLET", "PROMO"] },
+        "unread": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "body", "category", "unread", "createdAt", "updatedAt"]
+    },
+    "TopUpOrder": {
+      "title": "TopUpOrder",
+      "description": "Diamond top-up or weekly/monthly membership order submitted by a player.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "packageName": { "type": "string" },
+        "diamonds": { "type": "integer" },
+        "price": { "type": "integer" },
+        "playerUid": { "type": "string" },
+        "method": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "DELIVERED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "packageName",
+        "diamonds",
+        "price",
+        "playerUid",
+        "method",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VideoPromoSubmission": {
+      "title": "VideoPromoSubmission",
+      "description": "Player-submitted social video link for the Bangla Master promotion offer.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "platform": { "type": "string", "enum": ["TikTok", "YouTube", "Facebook", "Instagram", "Other"] },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "rewardAmount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "videoUrl", "platform", "status", "rewardAmount", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global admin-controlled configuration for Send Money number, Home ticker, bonus popup, and min withdraw.",
+      "type": "object",
+      "properties": {
+        "sendMoneyNumber": { "type": "string" },
+        "marqueeText": { "type": "string" },
+        "popupTitle": { "type": "string" },
+        "popupBody": { "type": "string" },
+        "popupEnabled": { "type": "boolean" },
+        "minWithdraw": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sendMoneyNumber", "marqueeText", "popupTitle", "popupBody", "popupEnabled", "minWithdraw", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/appConfig/{docId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Signed-in readable, admin-only writable global app settings."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile document storing player stats, linked IDs, mobile number, and wallet balances. Admin can list/read/update."
+    },
+    "/users/{userId}/registrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/MatchRegistration" },
+      "description": "Owner-only tournament registrations keyed by tournament ID. Admin can list/read/update room details."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Owner-readable immutable wallet ledger entries. Admin can list and approve/reject status."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Owner-only notifications feed. Admin can create alerts for users."
+    },
+    "/users/{userId}/topupOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/TopUpOrder" },
+      "description": "Owner-readable diamond top-up order history. Admin can list and mark delivered."
+    },
+    "/users/{userId}/videoPromos/{promoId}": {
+      "schema": { "$ref": "#/entities/VideoPromoSubmission" },
+      "description": "Owner-readable video promotion offer link submissions. Admin can list and approve/reject with reward."
+    }
+  }
+}

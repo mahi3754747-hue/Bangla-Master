@@ -1,0 +1,368 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true &&
+        'email' in request.auth.token &&
+        request.auth.token.email in ['mahi3754747@gmail.com'];
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Helpers ---
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.email is string && data.email.size() <= 120 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.ign is string && data.ign.size() <= 40 &&
+        data.ffUid is string && data.ffUid.size() <= 30 &&
+        (!('mobileNumber' in data) || (data.mobileNumber is string && data.mobileNumber.size() <= 25)) &&
+        (!('teamName' in data) || (data.teamName is string && data.teamName.size() <= 40)) &&
+        data.walletBalance is int && data.walletBalance >= 0 && data.walletBalance <= 1000000 &&
+        data.depositBalance is int && data.depositBalance >= 0 && data.depositBalance <= 1000000 &&
+        data.winningBalance is int && data.winningBalance >= 0 && data.winningBalance <= 1000000 &&
+        data.totalMatches is int && data.totalMatches >= 0 && data.totalMatches <= 100000 &&
+        data.totalKills is int && data.totalKills >= 0 && data.totalKills <= 1000000 &&
+        data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 100000 &&
+        data.totalEarnings is int && data.totalEarnings >= 0 && data.totalEarnings <= 10000000 &&
+        data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 20;
+    }
+
+    function isValidMatchRegistration(data, userId) {
+      return data.userId == userId &&
+        data.tournamentId is string && isValidId(data.tournamentId) &&
+        data.tournamentTitle is string && data.tournamentTitle.size() >= 1 && data.tournamentTitle.size() <= 100 &&
+        data.gameMode is string && data.gameMode.size() >= 1 && data.gameMode.size() <= 40 &&
+        data.mapName is string && data.mapName.size() >= 1 && data.mapName.size() <= 40 &&
+        data.matchType is string && data.matchType.size() >= 1 && data.matchType.size() <= 30 &&
+        data.entryFee is int && data.entryFee >= 0 && data.entryFee <= 50000 &&
+        data.prizePool is int && data.prizePool >= 0 && data.prizePool <= 1000000 &&
+        data.perKill is int && data.perKill >= 0 && data.perKill <= 10000 &&
+        data.scheduleLabel is string && data.scheduleLabel.size() >= 1 && data.scheduleLabel.size() <= 60 &&
+        data.slotNumber is int && data.slotNumber >= 1 && data.slotNumber <= 200 &&
+        data.ign is string && data.ign.size() >= 2 && data.ign.size() <= 40 &&
+        data.ffUid is string && data.ffUid.size() >= 5 && data.ffUid.size() <= 30 &&
+        data.status in ['REGISTERED', 'LIVE', 'COMPLETED'] &&
+        data.roomId is string && data.roomId.size() <= 40 &&
+        data.roomPassword is string && data.roomPassword.size() <= 40;
+    }
+
+    function isValidWalletTransaction(data, userId) {
+      return data.userId == userId &&
+        data.type in ['DEPOSIT', 'WITHDRAW', 'ENTRY_FEE', 'WINNING', 'TOP_UP', 'BONUS'] &&
+        data.amount is int && data.amount >= 0 && data.amount <= 500000 &&
+        data.method is string && data.method.size() >= 1 && data.method.size() <= 30 &&
+        (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 40)) &&
+        (!('trxId' in data) || (data.trxId is string && data.trxId.size() <= 60)) &&
+        (!('invoiceId' in data) || (data.invoiceId is string && data.invoiceId.size() <= 60)) &&
+        data.status in ['COMPLETED', 'PENDING', 'REJECTED'] &&
+        data.note is string && data.note.size() <= 160;
+    }
+
+    function isValidNotification(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 300 &&
+        data.category in ['ROOM', 'MATCH', 'WALLET', 'PROMO'] &&
+        data.unread is bool;
+    }
+
+    function isValidTopUpOrder(data, userId) {
+      return data.userId == userId &&
+        data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 80 &&
+        data.diamonds is int && data.diamonds >= 0 && data.diamonds <= 100000 &&
+        data.price is int && data.price >= 1 && data.price <= 200000 &&
+        data.playerUid is string && data.playerUid.size() >= 5 && data.playerUid.size() <= 30 &&
+        data.method is string && data.method.size() >= 1 && data.method.size() <= 30 &&
+        data.status in ['PENDING', 'DELIVERED'];
+    }
+
+    function isValidVideoPromo(data, userId) {
+      return data.userId == userId &&
+        data.videoUrl is string && data.videoUrl.size() >= 8 && data.videoUrl.size() <= 300 &&
+        data.platform in ['TikTok', 'YouTube', 'Facebook', 'Instagram', 'Other'] &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        data.rewardAmount is int && data.rewardAmount >= 0 && data.rewardAmount <= 10000;
+    }
+
+    function isValidAppSettings(data) {
+      return data.sendMoneyNumber is string && data.sendMoneyNumber.size() >= 6 && data.sendMoneyNumber.size() <= 25 &&
+        data.marqueeText is string && data.marqueeText.size() >= 1 && data.marqueeText.size() <= 300 &&
+        data.popupTitle is string && data.popupTitle.size() >= 1 && data.popupTitle.size() <= 80 &&
+        data.popupBody is string && data.popupBody.size() >= 1 && data.popupBody.size() <= 600 &&
+        data.popupEnabled is bool &&
+        data.minWithdraw is int && data.minWithdraw >= 10 && data.minWithdraw <= 10000;
+    }
+
+    // --- /appConfig/{docId} ---
+    match /appConfig/{docId} {
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        docId == 'settings' &&
+        incoming().keys().hasAll([
+          'sendMoneyNumber', 'marqueeText', 'popupTitle', 'popupBody', 'popupEnabled', 'minWithdraw', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'sendMoneyNumber', 'marqueeText', 'popupTitle', 'popupBody', 'popupEnabled', 'minWithdraw', 'updatedAt'
+        ]) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidAppSettings(incoming());
+      allow delete: if false;
+    }
+
+    // --- CollectionGroup read access for verified Admin Panel queues ---
+    match /{path=**}/transactions/{transactionId} {
+      allow list: if isAdmin();
+    }
+
+    match /{path=**}/topupOrders/{orderId} {
+      allow list: if isAdmin();
+    }
+
+    match /{path=**}/videoPromos/{promoId} {
+      allow list: if isAdmin();
+    }
+
+    match /{path=**}/registrations/{registrationId} {
+      allow list: if isAdmin();
+    }
+
+    // --- /users/{userId} ---
+    match /users/{userId} {
+      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'displayName', 'email', 'ign', 'ffUid',
+          'walletBalance', 'depositBalance', 'winningBalance',
+          'totalMatches', 'totalKills', 'totalWins', 'totalEarnings',
+          'referralCode', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayName', 'email', 'photoUrl', 'ign', 'ffUid', 'mobileNumber', 'teamName',
+          'walletBalance', 'depositBalance', 'winningBalance',
+          'totalMatches', 'totalKills', 'totalWins', 'totalEarnings',
+          'referralCode', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if (isOwner(userId) || isAdmin()) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().email == existing().email &&
+        incoming().referralCode == existing().referralCode &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'photoUrl', 'ign', 'ffUid', 'mobileNumber', 'teamName',
+          'walletBalance', 'depositBalance', 'winningBalance',
+          'totalMatches', 'totalKills', 'totalWins', 'totalEarnings',
+          'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- /users/{userId}/registrations/{registrationId} ---
+      match /registrations/{registrationId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(registrationId);
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+          isValidId(registrationId) &&
+          incoming().tournamentId == registrationId &&
+          incoming().keys().hasAll([
+            'userId', 'tournamentId', 'tournamentTitle', 'gameMode', 'mapName',
+            'matchType', 'entryFee', 'prizePool', 'perKill', 'scheduleLabel',
+            'slotNumber', 'ign', 'ffUid', 'status', 'roomId', 'roomPassword',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'tournamentId', 'tournamentTitle', 'gameMode', 'mapName',
+            'matchType', 'entryFee', 'prizePool', 'perKill', 'scheduleLabel',
+            'slotNumber', 'ign', 'ffUid', 'status', 'roomId', 'roomPassword',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidMatchRegistration(incoming(), userId);
+
+        allow update: if (
+          (isOwner(userId) &&
+            isValidId(registrationId) &&
+            isValidMatchRegistration(incoming(), userId) &&
+            existing().status != 'COMPLETED' &&
+            incoming().userId == existing().userId &&
+            incoming().tournamentId == existing().tournamentId &&
+            incoming().createdAt == existing().createdAt &&
+            isValidTimestamp(incoming().updatedAt) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['ign', 'ffUid', 'status', 'updatedAt'])) ||
+          (isAdmin() &&
+            isValidId(registrationId) &&
+            isValidMatchRegistration(incoming(), userId) &&
+            incoming().userId == existing().userId &&
+            incoming().tournamentId == existing().tournamentId &&
+            incoming().createdAt == existing().createdAt &&
+            isValidTimestamp(incoming().updatedAt) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['roomId', 'roomPassword', 'status', 'updatedAt']))
+        );
+
+        allow delete: if isOwner(userId) && isValidId(registrationId);
+      }
+
+      // --- /users/{userId}/transactions/{transactionId} ---
+      match /transactions/{transactionId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(transactionId);
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if (isOwner(userId) || isAdmin()) &&
+          isValidId(transactionId) &&
+          incoming().keys().hasAll([
+            'userId', 'type', 'amount', 'method', 'status', 'note', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'type', 'amount', 'method', 'accountNumber', 'trxId', 'invoiceId',
+            'status', 'note', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidWalletTransaction(incoming(), userId);
+
+        allow update: if isAdmin() &&
+          isValidId(transactionId) &&
+          isValidWalletTransaction(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().type == existing().type &&
+          incoming().amount == existing().amount &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // --- /users/{userId}/notifications/{notificationId} ---
+      match /notifications/{notificationId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(notificationId);
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if (isOwner(userId) || isAdmin()) &&
+          isValidId(notificationId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'body', 'category', 'unread', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'body', 'category', 'unread', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidNotification(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(notificationId) &&
+          isValidNotification(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['unread', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(notificationId);
+      }
+
+      // --- /users/{userId}/topupOrders/{orderId} ---
+      match /topupOrders/{orderId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(orderId);
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+          isValidId(orderId) &&
+          incoming().keys().hasAll([
+            'userId', 'packageName', 'diamonds', 'price', 'playerUid', 'method', 'status', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'packageName', 'diamonds', 'price', 'playerUid', 'method', 'status', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidTopUpOrder(incoming(), userId);
+
+        allow update: if isAdmin() &&
+          isValidId(orderId) &&
+          isValidTopUpOrder(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().price == existing().price &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // --- /users/{userId}/videoPromos/{promoId} ---
+      match /videoPromos/{promoId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(promoId);
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+          isValidId(promoId) &&
+          incoming().keys().hasAll([
+            'userId', 'videoUrl', 'platform', 'status', 'rewardAmount', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'videoUrl', 'platform', 'status', 'rewardAmount', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidVideoPromo(incoming(), userId);
+
+        allow update: if isAdmin() &&
+          isValidId(promoId) &&
+          isValidVideoPromo(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().videoUrl == existing().videoUrl &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rewardAmount', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(promoId);
+      }
+    }
+  }
+}

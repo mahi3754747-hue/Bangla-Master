@@ -1,0 +1,683 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.TournamentCatalog
+import com.example.data.UserProfile
+import com.example.ui.theme.BkashPink
+import com.example.ui.theme.CardWhite
+import com.example.ui.theme.EmeraldAction
+import com.example.ui.theme.LightBg
+import com.example.ui.theme.LightBorder
+import com.example.ui.theme.LightTextPrimary
+import com.example.ui.theme.LightTextSecondary
+import com.example.ui.theme.NagadOrange
+import com.example.ui.theme.RocketPurple
+import com.example.ui.theme.StatusLive
+import com.example.ui.theme.SunsetOrange
+import com.example.ui.theme.UpayBlue
+import com.example.ui.theme.UpayYellow
+import kotlin.random.Random
+
+private data class PaymentMethodSpec(
+    val id: String,
+    val title: String,
+    val tag: String?,
+    val subtitle: String,
+    val brandColor: Color,
+    val textColor: Color = Color.White
+)
+
+@Composable
+fun AddMoneyScreen(
+    profile: UserProfile?,
+    sendMoneyNumber: String,
+    isBusy: Boolean,
+    onBack: () -> Unit,
+    onHelpClick: () -> Unit,
+    onSubmitDeposit: (amount: Int, method: String, invoiceId: String, senderNumber: String, trxId: String) -> Unit,
+    onCopyMessage: (String) -> Unit
+) {
+    var step by remember { mutableIntStateOf(1) }
+    var amountInput by remember { mutableStateOf("100") }
+    var selectedMethod by remember { mutableStateOf("bKash") }
+    var trxId by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    val invoiceId = remember { "INV${Random.nextInt(100000, 999999)}" }
+    val clipboard = LocalClipboardManager.current
+
+    BackHandler {
+        if (step > 1) step -= 1 else onBack()
+    }
+
+    val methods = remember {
+        listOf(
+            PaymentMethodSpec("bKash", "bKash", "Recommended", "Gateway · +2%", BkashPink),
+            PaymentMethodSpec("Nagad", "Nagad", null, "Send Money", NagadOrange),
+            PaymentMethodSpec("Rocket", "Rocket", null, "Send Money", RocketPurple),
+            PaymentMethodSpec("Upay", "Upay", "Recommended", "Gateway · +2%", UpayYellow, UpayBlue)
+        )
+    }
+
+    val parsedAmount = amountInput.toIntOrNull() ?: 0
+    val selectedSpec = methods.firstOrNull { it.id == selectedMethod } ?: methods.first()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LightBg)
+            .navigationBarsPadding()
+    ) {
+        // Light Header matching Add Money screenshots
+        Surface(color = CardWhite, shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = { if (step > 1) step -= 1 else onBack() },
+                    modifier = Modifier.testTag("add_money_back_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = LightTextPrimary)
+                }
+                Text(
+                    text = "Add Money",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = LightTextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "Help?",
+                    color = SunsetOrange,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .clickable { onHelpClick() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
+
+        // 3-step stepper bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(CardWhite)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StepPill(label = "1. Amount", active = step == 1, completed = step > 1)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(2.dp)
+                    .background(if (step > 1) SunsetOrange else LightBorder)
+            )
+            StepPill(label = "2. Method", active = step == 2, completed = step > 2)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(2.dp)
+                    .background(if (step > 2) SunsetOrange else LightBorder)
+            )
+            StepPill(label = "3. Pay", active = step == 3, completed = false)
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            when (step) {
+                1 -> {
+                    item {
+                        Surface(
+                            color = CardWhite,
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.dp, LightBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text(
+                                    text = "How much would you like to add?",
+                                    color = LightTextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFFF9FAFC))
+                                        .border(1.dp, LightBorder, RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("৳", color = SunsetOrange, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.width(8.dp))
+                                        OutlinedTextField(
+                                            value = amountInput,
+                                            onValueChange = {
+                                                amountInput = it.filter { ch -> ch.isDigit() }.take(5)
+                                                errorMsg = null
+                                            },
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.headlineLarge.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = LightTextPrimary,
+                                                textAlign = TextAlign.Start
+                                            ),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = Color.Transparent,
+                                                unfocusedBorderColor = Color.Transparent,
+                                                focusedContainerColor = Color.Transparent,
+                                                unfocusedContainerColor = Color.Transparent
+                                            ),
+                                            modifier = Modifier
+                                                .width(140.dp)
+                                                .testTag("add_money_amount_input")
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Allowed range: ৳10 – ৳5,000",
+                                    color = EmeraldAction,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(100, 200, 500, 1000).forEach { preset ->
+                                        val active = parsedAmount == preset
+                                        Surface(
+                                            onClick = {
+                                                amountInput = preset.toString()
+                                                errorMsg = null
+                                            },
+                                            color = if (active) Color(0xFFFFF1E6) else CardWhite,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, if (active) SunsetOrange else Color(0xFFE7C5A8)),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(40.dp)
+                                                .testTag("amount_chip_$preset")
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = if (preset == 1000) "৳1,000" else "৳$preset",
+                                                    color = SunsetOrange,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (errorMsg != null) {
+                                    Text(errorMsg.orEmpty(), color = StatusLive, fontSize = 12.sp)
+                                }
+                                Button(
+                                    onClick = {
+                                        if (parsedAmount < 10 || parsedAmount > 5000) {
+                                            errorMsg = "অনুগ্রহ করে ৳10 থেকে ৳5,000 এর মধ্যে পরিমাণ লিখুন।"
+                                        } else {
+                                            errorMsg = null
+                                            step = 2
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = SunsetOrange, contentColor = Color.White),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .testTag("add_money_continue_step1")
+                                ) {
+                                    Text("Continue", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                2 -> {
+                    // Summary Card
+                    item {
+                        Surface(
+                            color = CardWhite,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, LightBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFFF1E6)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Filled.Person, contentDescription = null, tint = SunsetOrange)
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = profile?.displayName?.ifBlank { "Player" } ?: "Player",
+                                        color = LightTextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp
+                                    )
+                                    Text(
+                                        text = "Invoice: $invoiceId",
+                                        color = LightTextSecondary,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = "৳$parsedAmount",
+                                        color = SunsetOrange,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 18.sp
+                                    )
+                                    Text(
+                                        text = "Edit",
+                                        color = Color(0xFF1E88E5),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable { step = 1 }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    // 2x2 Payment Method Grid
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            methods.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    pair.forEach { method ->
+                                        val isSelected = selectedMethod == method.id
+                                        Surface(
+                                            onClick = {
+                                                selectedMethod = method.id
+                                                step = 3
+                                            },
+                                            color = CardWhite,
+                                            shape = RoundedCornerShape(16.dp),
+                                            border = BorderStroke(
+                                                if (isSelected) 2.dp else 1.dp,
+                                                if (isSelected) SunsetOrange else LightBorder
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(118.dp)
+                                                .testTag("method_card_${method.id.lowercase()}")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(12.dp),
+                                                verticalArrangement = Arrangement.SpaceBetween,
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                if (method.tag != null) {
+                                                    Surface(
+                                                        color = Color(0xFFE8F5E9),
+                                                        shape = RoundedCornerShape(8.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = method.tag,
+                                                            color = EmeraldAction,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                } else {
+                                                    Spacer(Modifier.height(16.dp))
+                                                }
+                                                Surface(
+                                                    color = method.brandColor,
+                                                    shape = RoundedCornerShape(10.dp)
+                                                ) {
+                                                    Text(
+                                                        text = method.title,
+                                                        color = method.textColor,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 15.sp,
+                                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = method.subtitle,
+                                                    color = LightTextSecondary,
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Green verification note
+                    item {
+                        Surface(
+                            color = Color(0xFFE8F5E9),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EmeraldAction.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Info, contentDescription = null, tint = EmeraldAction, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "নিরাপদ ম্যানুয়াল ভেরিফিকেশন — Send Money করার পর Transaction ID জমা দিলে অ্যাডমিন যাচাই করে ব্যালেন্স যোগ করবে।",
+                                    color = Color(0xFF1B5E20),
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+                3 -> {
+                    // Selected method card with Change
+                    item {
+                        Surface(
+                            color = CardWhite,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, LightBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    color = selectedSpec.brandColor,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = selectedSpec.title,
+                                        color = selectedSpec.textColor,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("৳$parsedAmount • $invoiceId", color = LightTextPrimary, fontWeight = FontWeight.Bold)
+                                    Text("Send Money Verification", color = LightTextSecondary, fontSize = 12.sp)
+                                }
+                                Text(
+                                    text = "Change",
+                                    color = SunsetOrange,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier
+                                        .clickable { step = 2 }
+                                        .padding(6.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Transaction ID input + verify button
+                    item {
+                        Surface(
+                            color = CardWhite,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, LightBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = "Enter Transaction ID",
+                                    color = LightTextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                                OutlinedTextField(
+                                    value = trxId,
+                                    onValueChange = { trxId = it.trim().uppercase(); errorMsg = null },
+                                    placeholder = { Text("e.g. BL74K92MPX") },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = LightTextPrimary,
+                                        unfocusedTextColor = LightTextPrimary,
+                                        focusedBorderColor = SunsetOrange,
+                                        unfocusedBorderColor = LightBorder
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("add_money_trx_input")
+                                )
+                                if (errorMsg != null) {
+                                    Text(errorMsg.orEmpty(), color = StatusLive, fontSize = 12.sp)
+                                }
+                                Button(
+                                    onClick = {
+                                        if (trxId.length < 5) {
+                                            errorMsg = "অনুগ্রহ করে সঠিক Transaction ID লিখুন (কমপক্ষে ৫ অক্ষর)।"
+                                        } else {
+                                            onSubmitDeposit(
+                                                parsedAmount,
+                                                selectedMethod,
+                                                invoiceId,
+                                                profile?.mobileNumber?.ifBlank { "01700000000" } ?: "01700000000",
+                                                trxId
+                                            )
+                                        }
+                                    },
+                                    enabled = !isBusy,
+                                    colors = ButtonDefaults.buttonColors(containerColor = SunsetOrange, contentColor = Color.White),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .testTag("add_money_verify_button")
+                                ) {
+                                    if (isBusy) {
+                                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("পেমেন্ট ভেরিফাই করুন", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Sample Send Money Number Card with copy button
+                    item {
+                        Surface(
+                            color = Color(0xFFFFF8F3),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, SunsetOrange.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, tint = SunsetOrange)
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    val label = if (sendMoneyNumber == TournamentCatalog.SAMPLE_SEND_MONEY_NUMBER) {
+                                        "সেন্ড মানি নম্বর (Sample for Testing)"
+                                    } else {
+                                        "সেন্ড মানি নম্বর (Send Money)"
+                                    }
+                                    Text(label, color = LightTextSecondary, fontSize = 11.sp)
+                                    Text(
+                                        text = sendMoneyNumber,
+                                        color = LightTextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 18.sp
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(sendMoneyNumber))
+                                        onCopyMessage("Send Money নম্বর কপি হয়েছে!")
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = SunsetOrange, contentColor = Color.White),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    modifier = Modifier.testTag("copy_send_money_number")
+                                ) {
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("কপি", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    // Numbered 1-4 Bengali guide
+                    item {
+                        Surface(
+                            color = CardWhite,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, LightBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("কিভাবে পেমেন্ট করবেন:", color = LightTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                StepGuideText("১", "উপরের '${selectedSpec.title}' নম্বরটি কপি করুন।")
+                                StepGuideText("২", "আপনার ${selectedSpec.title} অ্যাপ থেকে Send Money অপশনে যান।")
+                                StepGuideText("৩", "সঠিক পরিমাণ ৳$parsedAmount পাঠিয়ে Transaction ID কপি করুন।")
+                                StepGuideText("৪", "উপরের বক্সে Transaction ID লিখে 'পেমেন্ট ভেরিফাই করুন' বাটনে চাপ দিন।")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepPill(label: String, active: Boolean, completed: Boolean) {
+    Surface(
+        color = when {
+            active -> SunsetOrange
+            completed -> Color(0xFFFFE5D3)
+            else -> Color(0xFFF0F2F7)
+        },
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Text(
+            text = label,
+            color = when {
+                active -> Color.White
+                completed -> SunsetOrange
+                else -> LightTextSecondary
+            },
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+    }
+}
+
+@Composable
+private fun StepGuideText(num: String, text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(SunsetOrange.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(num, color = SunsetOrange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(text, color = LightTextSecondary, fontSize = 13.sp)
+    }
+}
