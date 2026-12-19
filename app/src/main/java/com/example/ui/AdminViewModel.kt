@@ -5,12 +5,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AdminRepository
 import com.example.data.AppSettings
+import com.example.data.GameModeDoc
 import com.example.data.MatchRegistration
+import com.example.data.SpinConfig
+import com.example.data.SupportMessage
+import com.example.data.SupportThread
 import com.example.data.TopUpOrder
+import com.example.data.TournamentDoc
+import com.example.data.TutorialsConfig
 import com.example.data.UserProfile
 import com.example.data.VideoPromoSubmission
 import com.example.data.WalletTransaction
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,7 +35,7 @@ class AdminViewModel(
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
-    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 6)
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events = _events.asSharedFlow()
 
     val users: StateFlow<List<UserProfile>> = adminRepo.observeAllUsers()
@@ -51,10 +58,64 @@ class AdminViewModel(
         .catch { e -> handleErr("registrations", e); emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val supportThreads: StateFlow<List<SupportThread>> = adminRepo.observeAllSupportThreads()
+        .catch { e -> handleErr("supportChats", e); emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val gameModes: StateFlow<List<GameModeDoc>> = adminRepo.observeAllGameModes()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val tournaments: StateFlow<List<TournamentDoc>> = adminRepo.observeAllTournaments()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    fun observeThreadMessages(userId: String): Flow<List<SupportMessage>> =
+        adminRepo.observeThreadMessages(userId)
+
     private fun handleErr(name: String, e: Throwable) {
         if (e is CancellationException) throw e
         Log.w("AdminVM", "Admin stream error ($name)", e)
         _events.tryEmit("লোড করতে সমস্যা ($name): ${e.localizedMessage ?: "Permission denied"}")
+    }
+
+    fun saveGameMode(mode: GameModeDoc) = runAction("গেম মোড '${mode.title}' সেভ হয়েছে!") {
+        adminRepo.saveGameMode(mode)
+    }
+
+    fun deleteGameMode(modeId: String) = runAction("গেম মোড ডিলিট করা হয়েছে।") {
+        adminRepo.deleteGameMode(modeId)
+    }
+
+    fun saveTournament(doc: TournamentDoc) = runAction("ম্যাচ '${doc.title}' সেভ হয়েছে!") {
+        adminRepo.saveTournament(doc)
+    }
+
+    fun deleteTournament(id: String) = runAction("ম্যাচ ডিলিট করা হয়েছে।") {
+        adminRepo.deleteTournament(id)
+    }
+
+    fun assignPlayerBadges(user: UserProfile, badges: List<String>) =
+        runAction("${user.displayName}-এর ব্যাজ আপডেট হয়েছে!") {
+            adminRepo.assignPlayerBadges(user, badges)
+        }
+
+    fun awardWinningPrize(user: UserProfile, amount: Long, note: String) =
+        runAction("${user.displayName}-কে ৳$amount উইনিং প্রাইজ পাঠানো হয়েছে!") {
+            adminRepo.awardWinningPrize(user, amount, note)
+        }
+
+    fun replyToSupportChat(userId: String, playerName: String, text: String) =
+        runAction("সাপোর্ট রিপ্লাই পাঠানো হয়েছে!") {
+            adminRepo.replyToSupportChat(userId, playerName, text)
+        }
+
+    fun saveSpinConfig(config: SpinConfig) = runAction("ডেইলি স্পিন সেটিংস সেভ হয়েছে!") {
+        adminRepo.saveSpinConfig(config)
+    }
+
+    fun saveTutorialsConfig(config: TutorialsConfig) = runAction("টিউটোরিয়াল ভিডিও লিংক সেভ হয়েছে!") {
+        adminRepo.saveTutorialsConfig(config)
     }
 
     fun approveDeposit(tx: WalletTransaction) = runAction("৳${tx.amount} ডিপোজিট অ্যাপ্রুভ হয়েছে!") {
@@ -96,7 +157,7 @@ class AdminViewModel(
             adminRepo.adjustUserBalance(user, newDeposit, newWinning, note)
         }
 
-    fun saveSettings(settings: AppSettings) = runAction("অ্যাপ সেটিংস সেভ হয়েছে!") {
+    fun saveSettings(settings: AppSettings) = runAction("অ্যাপ সেটিংস ও অটো ডিপোজিট সেভ হয়েছে!") {
         adminRepo.saveAppSettings(settings)
     }
 

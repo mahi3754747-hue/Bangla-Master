@@ -9,6 +9,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +18,9 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class BanglaMasterRepository(private val db: FirebaseFirestore) {
 
@@ -33,6 +37,9 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
             ?: throw IllegalStateException("Please sign in with Google to continue.")
 
     private fun userDoc(uid: String) = db.collection("users").document(uid)
+
+    fun todayDateKey(): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     fun observeProfile(uid: String): Flow<UserProfile?> = flow {
         val path = "users/$uid"
@@ -125,6 +132,84 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    fun observeSpinConfig(): Flow<SpinConfig> = flow {
+        emitAll(
+            db.collection("appConfig").document("spin")
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) SpinConfig()
+                    else snapshot.toObject(SpinConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        ?.takeIf { it.segments.size >= 2 } ?: SpinConfig()
+                }
+                .catch { emit(SpinConfig()) }
+        )
+    }
+
+    fun observeTutorialsConfig(): Flow<TutorialsConfig> = flow {
+        emitAll(
+            db.collection("appConfig").document("tutorials")
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) TutorialsConfig()
+                    else snapshot.toObject(TutorialsConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        ?.takeIf { it.items.isNotEmpty() } ?: TutorialsConfig()
+                }
+                .catch { emit(TutorialsConfig()) }
+        )
+    }
+
+    fun observeGameModes(): Flow<List<GameModeDoc>> = flow {
+        emitAll(
+            db.collection("gameModes")
+                .snapshots()
+                .map { snap ->
+                    val list = snap.toObjects(GameModeDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .filter { it.active }
+                        .sortedBy { it.sortOrder }
+                    if (list.isEmpty()) DefaultPresets.defaultModes else list
+                }
+                .catch { emit(DefaultPresets.defaultModes) }
+        )
+    }
+
+    fun observeTournaments(): Flow<List<TournamentDoc>> = flow {
+        emitAll(
+            db.collection("tournaments")
+                .snapshots()
+                .map { snap ->
+                    val list = snap.toObjects(TournamentDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.isLive }
+                    if (list.isEmpty()) DefaultPresets.defaultTournaments else list
+                }
+                .catch { emit(DefaultPresets.defaultTournaments) }
+        )
+    }
+
+    fun observePublicLeaderboard(): Flow<List<PublicLeaderboardDoc>> = flow {
+        emitAll(
+            db.collection("publicLeaderboard")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PublicLeaderboardDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.totalEarnings }
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
+    fun observeSupportMessages(uid: String): Flow<List<SupportMessage>> = flow {
+        emitAll(
+            db.collection("supportChats").document(uid)
+                .collection("messages")
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(SupportMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
     private fun logAndRethrow(error: Throwable, op: OperationType, path: String, uid: String): Nothing {
         val firestoreError = generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()
@@ -168,9 +253,16 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     "totalWins" to 0L,
                     "totalEarnings" to 0L,
                     "referralCode" to referral,
+                    "rulesAccepted" to false,
+                    "signatureText" to "",
+                    "signatureDate" to "",
+                    "badges" to emptyList<String>(),
+                    "referredBy" to "",
+                    "referralCount" to 0L,
+                    "lastSpinDate" to "",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }
+                )
                 batch.set(docRef, profilePayload)
 
                 val bonusTxRef = docRef.collection("transactions").document("welcome_bonus")
@@ -181,6 +273,7 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                         "type" to "BONUS",
                         "amount" to 100L,
                         "method" to "Wallet",
+                        "verifyMode" to "AUTO",
                         "status" to "COMPLETED",
                         "note" to "Bangla Master welcome bonus credits",
                         "createdAt" to FieldValue.serverTimestamp(),
@@ -194,15 +287,215 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     mapOf(
                         "userId" to uid,
                         "title" to "স্বাগতম Bangla Master-এ!",
-                        "body" to "আপনার ওয়ালেটে ৳100 বোনাস যোগ করা হয়েছে। আজই BR বা Clash Squad রুমে জয়েন করুন!",
+                        "body" to "আপনার ওয়ালেটে ৳100 বোনাস যোগ হয়েছে। Daily Free Spin ও 6 AI Coach ব্যবহার করুন!",
                         "category" to "PROMO",
                         "unread" to true,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
+
+                val lbRef = db.collection("publicLeaderboard").document(uid)
+                batch.set(
+                    lbRef,
+                    mapOf(
+                        "userId" to uid,
+                        "displayName" to safeName,
+                        "ign" to safeName.take(20),
+                        "badges" to emptyList<String>(),
+                        "totalMatches" to 0L,
+                        "totalKills" to 0L,
+                        "totalWins" to 0L,
+                        "totalEarnings" to 0L,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
                 batch.commit().await()
             }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun acceptRulesWithSignature(signatureText: String): Result<Unit> {
+        var docPath = "users/unknown"
+        return try {
+            val uid = requireUserId()
+            docPath = "users/$uid"
+            val cleanSig = signatureText.trim().take(100)
+            require(cleanSig.length >= 2) { "অনুগ্রহ করে আপনার স্বাক্ষর দিন।" }
+            userDoc(uid).update(
+                mapOf(
+                    "rulesAccepted" to true,
+                    "signatureText" to cleanSig,
+                    "signatureDate" to todayDateKey(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun applyReferralCode(code: String, profile: UserProfile, bonusAmount: Long): Result<Unit> {
+        var docPath = "users/unknown"
+        return try {
+            val uid = requireUserId()
+            docPath = "users/$uid"
+            val cleanCode = code.trim().uppercase()
+            require(cleanCode.length in 4..20) { "সঠিক রেফারেল কোড দিন।" }
+            require(profile.referredBy.isBlank()) { "আপনি ইতিমধ্যে একটি রেফারেল কোড ব্যবহার করেছেন।" }
+            require(cleanCode != profile.referralCode.uppercase()) { "নিজের রেফারেল কোড ব্যবহার করা যাবে না।" }
+
+            val safeBonus = bonusAmount.coerceIn(0L, 100L)
+            val newDeposit = (profile.depositBalance + safeBonus).coerceAtMost(1_000_000L)
+            val newWallet = (newDeposit + profile.winningBalance).coerceAtMost(1_000_000L)
+
+            val batch = db.batch()
+            batch.update(
+                userDoc(uid),
+                mapOf(
+                    "referredBy" to cleanCode,
+                    "depositBalance" to newDeposit,
+                    "walletBalance" to newWallet,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            if (safeBonus > 0L) {
+                batch.set(
+                    userDoc(uid).collection("transactions").document(),
+                    mapOf(
+                        "userId" to uid,
+                        "type" to "REFERRAL",
+                        "amount" to safeBonus,
+                        "method" to "Invite",
+                        "verifyMode" to "AUTO",
+                        "status" to "COMPLETED",
+                        "note" to "Referral bonus ($cleanCode)".take(160),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimDailySpin(segment: SpinSegment, profile: UserProfile): Result<Unit> {
+        var docPath = "users/unknown"
+        return try {
+            val uid = requireUserId()
+            docPath = "users/$uid"
+            val today = todayDateKey()
+            require(profile.lastSpinDate != today) { "আজকের ফ্রি স্পিন শেষ! আগামীকাল আবার আসুন।" }
+
+            val reward = segment.amount.coerceIn(0L, 500L)
+            val newDeposit = (profile.depositBalance + reward).coerceAtMost(1_000_000L)
+            val newWallet = (newDeposit + profile.winningBalance).coerceAtMost(1_000_000L)
+
+            val batch = db.batch()
+            batch.update(
+                userDoc(uid),
+                mapOf(
+                    "lastSpinDate" to today,
+                    "depositBalance" to newDeposit,
+                    "walletBalance" to newWallet,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            if (reward > 0L) {
+                batch.set(
+                    userDoc(uid).collection("transactions").document(),
+                    mapOf(
+                        "userId" to uid,
+                        "type" to "SPIN",
+                        "amount" to reward,
+                        "method" to "Daily Spin",
+                        "verifyMode" to "AUTO",
+                        "status" to "COMPLETED",
+                        "note" to "Daily Free Spin Reward (${segment.label})".take(160),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(
+                    userDoc(uid).collection("notifications").document(),
+                    mapOf(
+                        "userId" to uid,
+                        "title" to "ডেইলি স্পিন বিজয়ী!",
+                        "body" to "অভিনন্দন! আপনি স্পিন করে ৳$reward জিতেছেন।",
+                        "category" to "SPIN",
+                        "unread" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendSupportMessage(
+        text: String,
+        profile: UserProfile?
+    ): Result<Unit> {
+        var docPath = "supportChats/unknown"
+        return try {
+            val uid = requireUserId()
+            val cleanText = text.trim().take(1000)
+            require(cleanText.isNotBlank()) { "মেসেজ লিখুন।" }
+            val userName = (profile?.displayName?.takeIf { it.isNotBlank() } ?: "Player").take(60)
+            val badges = profile?.badges.orEmpty()
+
+            val chatRef = db.collection("supportChats").document(uid)
+            docPath = chatRef.path
+            val msgRef = chatRef.collection("messages").document()
+
+            val batch = db.batch()
+            batch.set(
+                chatRef,
+                mapOf(
+                    "userId" to uid,
+                    "userName" to userName,
+                    "userBadges" to badges,
+                    "lastMessage" to cleanText.take(380),
+                    "lastSenderRole" to "PLAYER",
+                    "unreadByAdmin" to true,
+                    "unreadByPlayer" to false,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            )
+            batch.set(
+                msgRef,
+                mapOf(
+                    "text" to cleanText,
+                    "senderRole" to "PLAYER",
+                    "senderName" to userName,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -234,7 +527,9 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
             require(cleanMobile.length <= 25) { "Mobile number too long" }
             require(cleanTeam.length <= 40) { "Team name must be under 40 characters" }
 
-            userDoc(uid).update(
+            val batch = db.batch()
+            batch.update(
+                userDoc(uid),
                 mapOf(
                     "displayName" to cleanName,
                     "ign" to cleanIgn,
@@ -243,7 +538,18 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     "teamName" to cleanTeam,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
+            batch.set(
+                db.collection("publicLeaderboard").document(uid),
+                mapOf(
+                    "userId" to uid,
+                    "displayName" to cleanName,
+                    "ign" to cleanIgn,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            )
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -334,6 +640,7 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                         "type" to "ENTRY_FEE",
                         "amount" to fee,
                         "method" to "Wallet",
+                        "verifyMode" to "AUTO",
                         "status" to "COMPLETED",
                         "note" to "Joined ${tournament.title}".take(160),
                         "createdAt" to FieldValue.serverTimestamp(),
@@ -366,13 +673,21 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    /**
+     * Hybrid Auto Deposit:
+     * When Admin enables Auto-Verify and the TrxID matches a valid 8–16 alphanumeric gateway format,
+     * the credit applies automatically with verifyMode="AUTO" (while Admin can always audit/override).
+     * Otherwise it queues cleanly as PENDING with verifyMode="MANUAL".
+     */
     suspend fun submitDepositRequest(
         amount: Int,
         method: String,
         invoiceId: String,
         senderNumber: String,
-        trxId: String
-    ): Result<Unit> {
+        trxId: String,
+        profile: UserProfile?,
+        autoDepositEnabled: Boolean
+    ): Result<Boolean> {
         var docPath = "users/unknown/transactions"
         return try {
             val uid = requireUserId()
@@ -381,11 +696,13 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
             val cleanTrx = trxId.trim().uppercase()
             val cleanInvoice = invoiceId.trim().take(60)
             require(cleanNumber.length in 6..30) { "Enter a valid number" }
-            require(cleanTrx.length in 4..40) { "Enter a valid Transaction ID (TrxID)" }
+            require(cleanTrx.length in 6..40) { "Enter a valid Transaction ID (TrxID)" }
+
+            val trxFormatValid = Regex("^[A-Z0-9]{8,16}$").matches(cleanTrx)
+            val isAutoVerified = autoDepositEnabled && trxFormatValid && profile != null
 
             val txRef = userDoc(uid).collection("transactions").document()
             docPath = txRef.path
-
             val batch = db.batch()
             batch.set(
                 txRef,
@@ -397,20 +714,38 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     "accountNumber" to cleanNumber,
                     "trxId" to cleanTrx,
                     "invoiceId" to cleanInvoice,
-                    "status" to "PENDING",
-                    "note" to "$method Add Money (TrxID: $cleanTrx)".take(160),
+                    "verifyMode" to if (isAutoVerified) "AUTO" else "MANUAL",
+                    "status" to if (isAutoVerified) "COMPLETED" else "PENDING",
+                    "note" to "$method Add Money (TrxID: $cleanTrx)${if (isAutoVerified) " • Auto-Verified" else ""}".take(180),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
+
+            if (isAutoVerified && profile != null) {
+                val newDeposit = (profile.depositBalance + amount.toLong()).coerceAtMost(1_000_000L)
+                val newWallet = (newDeposit + profile.winningBalance).coerceAtMost(1_000_000L)
+                batch.update(
+                    userDoc(uid),
+                    mapOf(
+                        "depositBalance" to newDeposit,
+                        "walletBalance" to newWallet,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
 
             val notifRef = userDoc(uid).collection("notifications").document()
             batch.set(
                 notifRef,
                 mapOf(
                     "userId" to uid,
-                    "title" to "অ্যাড মানি রিকোয়েস্ট জমা হয়েছে",
-                    "body" to "৳$amount ($method • TrxID: $cleanTrx) ভেরিফিকেশনের জন্য পেন্ডিং আছে।",
+                    "title" to if (isAutoVerified) "অটো ডিপোজিট সফল!" else "অ্যাড মানি রিকোয়েস্ট জমা হয়েছে",
+                    "body" to if (isAutoVerified) {
+                        "৳$amount ($method • $cleanTrx) আপনার ওয়ালেটে সাথে সাথে যোগ হয়েছে।"
+                    } else {
+                        "৳$amount ($method • TrxID: $cleanTrx) অ্যাডমিন ভেরিফিকেশনের জন্য পেন্ডিং আছে।"
+                    },
                     "category" to "WALLET",
                     "unread" to true,
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -418,7 +753,7 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                 )
             )
             batch.commit().await()
-            Result.success(Unit)
+            Result.success(isAutoVerified)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -457,6 +792,7 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     "amount" to amount.toLong(),
                     "method" to method.take(30),
                     "accountNumber" to cleanNumber,
+                    "verifyMode" to "MANUAL",
                     "status" to "PENDING",
                     "note" to "Withdraw to $method ($cleanNumber)".take(160),
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -529,7 +865,6 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
-
             if (method == "Wallet") {
                 val deductDeposit = minOf(profile.depositBalance, price)
                 val deductWinning = price - deductDeposit
@@ -545,7 +880,6 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     )
                 )
             }
-
             val txRef = userDoc(uid).collection("transactions").document()
             batch.set(
                 txRef,
@@ -554,22 +888,9 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     "type" to "TOP_UP",
                     "amount" to price,
                     "method" to method.take(30),
+                    "verifyMode" to if (method == "Wallet") "AUTO" else "MANUAL",
                     "status" to if (method == "Wallet") "COMPLETED" else "PENDING",
                     "note" to "${pkg.name} for UID $cleanUid".take(160),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-
-            val notifRef = userDoc(uid).collection("notifications").document()
-            batch.set(
-                notifRef,
-                mapOf(
-                    "userId" to uid,
-                    "title" to "টপ-আপ অর্ডার প্লেস হয়েছে",
-                    "body" to "${pkg.name} • UID $cleanUid ($method)",
-                    "category" to "WALLET",
-                    "unread" to true,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -613,19 +934,6 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     "platform" to platform,
                     "status" to "PENDING",
                     "rewardAmount" to 0L,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            val notifRef = userDoc(uid).collection("notifications").document()
-            batch.set(
-                notifRef,
-                mapOf(
-                    "userId" to uid,
-                    "title" to "ভিডিও লিংক জমা হয়েছে!",
-                    "body" to "$platform ভিডিও লিংক যাচাইয়ের জন্য জমা নেওয়া হয়েছে।",
-                    "category" to "PROMO",
-                    "unread" to true,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )

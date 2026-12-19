@@ -57,7 +57,14 @@ service cloud.firestore {
         data.totalKills is int && data.totalKills >= 0 && data.totalKills <= 1000000 &&
         data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 100000 &&
         data.totalEarnings is int && data.totalEarnings >= 0 && data.totalEarnings <= 10000000 &&
-        data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 20;
+        data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 20 &&
+        (!('rulesAccepted' in data) || data.rulesAccepted is bool) &&
+        (!('signatureText' in data) || (data.signatureText is string && data.signatureText.size() <= 100)) &&
+        (!('signatureDate' in data) || (data.signatureDate is string && data.signatureDate.size() <= 40)) &&
+        (!('badges' in data) || (data.badges is list && data.badges.size() <= 12)) &&
+        (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() <= 30)) &&
+        (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 100000)) &&
+        (!('lastSpinDate' in data) || (data.lastSpinDate is string && data.lastSpinDate.size() <= 20));
     }
 
     function isValidMatchRegistration(data, userId) {
@@ -81,21 +88,22 @@ service cloud.firestore {
 
     function isValidWalletTransaction(data, userId) {
       return data.userId == userId &&
-        data.type in ['DEPOSIT', 'WITHDRAW', 'ENTRY_FEE', 'WINNING', 'TOP_UP', 'BONUS'] &&
+        data.type in ['DEPOSIT', 'WITHDRAW', 'ENTRY_FEE', 'WINNING', 'TOP_UP', 'BONUS', 'SPIN', 'REFERRAL'] &&
         data.amount is int && data.amount >= 0 && data.amount <= 500000 &&
-        data.method is string && data.method.size() >= 1 && data.method.size() <= 30 &&
+        data.method is string && data.method.size() >= 1 && data.method.size() <= 40 &&
         (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 40)) &&
         (!('trxId' in data) || (data.trxId is string && data.trxId.size() <= 60)) &&
         (!('invoiceId' in data) || (data.invoiceId is string && data.invoiceId.size() <= 60)) &&
+        (!('verifyMode' in data) || data.verifyMode in ['AUTO', 'MANUAL']) &&
         data.status in ['COMPLETED', 'PENDING', 'REJECTED'] &&
-        data.note is string && data.note.size() <= 160;
+        data.note is string && data.note.size() <= 200;
     }
 
     function isValidNotification(data, userId) {
       return data.userId == userId &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
         data.body is string && data.body.size() >= 1 && data.body.size() <= 300 &&
-        data.category in ['ROOM', 'MATCH', 'WALLET', 'PROMO'] &&
+        data.category in ['ROOM', 'MATCH', 'WALLET', 'PROMO', 'BADGE', 'SUPPORT', 'SPIN'] &&
         data.unread is bool;
     }
 
@@ -123,7 +131,53 @@ service cloud.firestore {
         data.popupTitle is string && data.popupTitle.size() >= 1 && data.popupTitle.size() <= 80 &&
         data.popupBody is string && data.popupBody.size() >= 1 && data.popupBody.size() <= 600 &&
         data.popupEnabled is bool &&
-        data.minWithdraw is int && data.minWithdraw >= 10 && data.minWithdraw <= 10000;
+        data.minWithdraw is int && data.minWithdraw >= 10 && data.minWithdraw <= 10000 &&
+        (!('autoDepositEnabled' in data) || data.autoDepositEnabled is bool) &&
+        (!('gatewayApiUrl' in data) || (data.gatewayApiUrl is string && data.gatewayApiUrl.size() <= 300)) &&
+        (!('bkashNumber' in data) || (data.bkashNumber is string && data.bkashNumber.size() <= 25)) &&
+        (!('nagadNumber' in data) || (data.nagadNumber is string && data.nagadNumber.size() <= 25)) &&
+        (!('rocketNumber' in data) || (data.rocketNumber is string && data.rocketNumber.size() <= 25)) &&
+        (!('winnersTickerText' in data) || (data.winnersTickerText is string && data.winnersTickerText.size() <= 400)) &&
+        (!('referralBonus' in data) || (data.referralBonus is int && data.referralBonus >= 0 && data.referralBonus <= 500));
+    }
+
+    function isValidGameMode(data) {
+      return data.id is string && isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 50 &&
+        data.subtitle is string && data.subtitle.size() <= 80 &&
+        data.accentIndex is int && data.accentIndex >= 0 && data.accentIndex <= 10 &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 600)) &&
+        (!('presetKey' in data) || (data.presetKey is string && data.presetKey.size() <= 40)) &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.active is bool;
+    }
+
+    function isValidTournamentDoc(data) {
+      return data.id is string && isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.modeId is string && data.modeId.size() >= 1 && data.modeId.size() <= 60 &&
+        data.modeTitle is string && data.modeTitle.size() >= 1 && data.modeTitle.size() <= 50 &&
+        data.matchType is string && data.matchType.size() >= 1 && data.matchType.size() <= 30 &&
+        data.mapName is string && data.mapName.size() >= 1 && data.mapName.size() <= 40 &&
+        data.scheduleLabel is string && data.scheduleLabel.size() >= 1 && data.scheduleLabel.size() <= 60 &&
+        data.entryFee is int && data.entryFee >= 0 && data.entryFee <= 50000 &&
+        data.prizePool is int && data.prizePool >= 0 && data.prizePool <= 1000000 &&
+        data.perKill is int && data.perKill >= 0 && data.perKill <= 10000 &&
+        data.totalSlots is int && data.totalSlots >= 2 && data.totalSlots <= 200 &&
+        data.filledSlots is int && data.filledSlots >= 0 && data.filledSlots <= 200 &&
+        data.isLive is bool &&
+        data.status in ['UPCOMING', 'LIVE', 'COMPLETED'];
+    }
+
+    function isValidPublicLeaderboard(data, userId) {
+      return data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.ign is string && data.ign.size() <= 40 &&
+        (!('badges' in data) || (data.badges is list && data.badges.size() <= 12)) &&
+        data.totalMatches is int && data.totalMatches >= 0 && data.totalMatches <= 100000 &&
+        data.totalKills is int && data.totalKills >= 0 && data.totalKills <= 1000000 &&
+        data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 100000 &&
+        data.totalEarnings is int && data.totalEarnings >= 0 && data.totalEarnings <= 10000000;
     }
 
     // --- /appConfig/{docId} ---
@@ -131,16 +185,74 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list: if isAdmin();
       allow create, update: if isAdmin() &&
-        docId == 'settings' &&
-        incoming().keys().hasAll([
-          'sendMoneyNumber', 'marqueeText', 'popupTitle', 'popupBody', 'popupEnabled', 'minWithdraw', 'updatedAt'
-        ]) &&
-        incoming().keys().hasOnly([
-          'sendMoneyNumber', 'marqueeText', 'popupTitle', 'popupBody', 'popupEnabled', 'minWithdraw', 'updatedAt'
-        ]) &&
-        isValidTimestamp(incoming().updatedAt) &&
-        isValidAppSettings(incoming());
+        (
+          (docId == 'settings' &&
+            incoming().keys().hasAll([
+              'sendMoneyNumber', 'marqueeText', 'popupTitle', 'popupBody', 'popupEnabled', 'minWithdraw', 'updatedAt'
+            ]) &&
+            isValidTimestamp(incoming().updatedAt) &&
+            isValidAppSettings(incoming())) ||
+          (docId == 'spin' &&
+            incoming().enabled is bool &&
+            incoming().segments is list && incoming().segments.size() >= 2 && incoming().segments.size() <= 12 &&
+            isValidTimestamp(incoming().updatedAt)) ||
+          (docId == 'tutorials' &&
+            incoming().items is list && incoming().items.size() <= 20 &&
+            isValidTimestamp(incoming().updatedAt))
+        );
       allow delete: if false;
+    }
+
+    // --- /gameModes/{modeId} ---
+    match /gameModes/{modeId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(modeId) && isValidGameMode(incoming());
+      allow delete: if isAdmin() && isValidId(modeId);
+    }
+
+    // --- /tournaments/{tournamentId} ---
+    match /tournaments/{tournamentId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(tournamentId) && isValidTournamentDoc(incoming());
+      allow delete: if isAdmin() && isValidId(tournamentId);
+    }
+
+    // --- /publicLeaderboard/{userId} (No PII: no email/mobile) ---
+    match /publicLeaderboard/{userId} {
+      allow get, list: if isSignedIn();
+      allow create: if (isOwner(userId) || isAdmin()) &&
+        isValidId(userId) &&
+        isValidPublicLeaderboard(incoming(), userId) &&
+        (isAdmin() || !('badges' in incoming()) || incoming().badges.size() == 0);
+      allow update: if (isOwner(userId) || isAdmin()) &&
+        isValidId(userId) &&
+        isValidPublicLeaderboard(incoming(), userId) &&
+        (isAdmin() || !incoming().diff(existing()).affectedKeys().hasAny(['badges']));
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // --- /supportChats/{userId} ---
+    match /supportChats/{userId} {
+      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow list: if isAdmin();
+      allow create, update: if (isOwner(userId) || isAdmin()) &&
+        isValidId(userId) &&
+        incoming().userId == userId &&
+        incoming().userName is string && incoming().userName.size() >= 1 && incoming().userName.size() <= 60 &&
+        incoming().lastMessage is string && incoming().lastMessage.size() <= 400 &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if (isOwner(userId) || isAdmin()) &&
+          isValidId(messageId) &&
+          incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 1000 &&
+          incoming().senderRole in ['PLAYER', 'ADMIN'] &&
+          (incoming().senderRole == 'PLAYER' || isAdmin()) &&
+          isValidTimestamp(incoming().createdAt);
+        allow update, delete: if false;
+      }
     }
 
     // --- CollectionGroup read access for verified Admin Panel queues ---
@@ -177,8 +289,11 @@ service cloud.firestore {
           'userId', 'displayName', 'email', 'photoUrl', 'ign', 'ffUid', 'mobileNumber', 'teamName',
           'walletBalance', 'depositBalance', 'winningBalance',
           'totalMatches', 'totalKills', 'totalWins', 'totalEarnings',
-          'referralCode', 'createdAt', 'updatedAt'
+          'referralCode', 'rulesAccepted', 'signatureText', 'signatureDate',
+          'badges', 'referredBy', 'referralCount', 'lastSpinDate',
+          'createdAt', 'updatedAt'
         ]) &&
+        (!('badges' in incoming()) || incoming().badges.size() == 0) &&
         isValidTimestamp(incoming().createdAt) &&
         isValidTimestamp(incoming().updatedAt) &&
         isValidUserProfile(incoming(), userId);
@@ -195,8 +310,11 @@ service cloud.firestore {
           'displayName', 'photoUrl', 'ign', 'ffUid', 'mobileNumber', 'teamName',
           'walletBalance', 'depositBalance', 'winningBalance',
           'totalMatches', 'totalKills', 'totalWins', 'totalEarnings',
+          'rulesAccepted', 'signatureText', 'signatureDate',
+          'badges', 'referredBy', 'referralCount', 'lastSpinDate',
           'updatedAt'
-        ]);
+        ]) &&
+        (!incoming().diff(existing()).affectedKeys().hasAny(['badges']) || isAdmin());
 
       allow delete: if isOwner(userId) && isValidId(userId);
 
@@ -208,18 +326,6 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
           isValidId(registrationId) &&
           incoming().tournamentId == registrationId &&
-          incoming().keys().hasAll([
-            'userId', 'tournamentId', 'tournamentTitle', 'gameMode', 'mapName',
-            'matchType', 'entryFee', 'prizePool', 'perKill', 'scheduleLabel',
-            'slotNumber', 'ign', 'ffUid', 'status', 'roomId', 'roomPassword',
-            'createdAt', 'updatedAt'
-          ]) &&
-          incoming().keys().hasOnly([
-            'userId', 'tournamentId', 'tournamentTitle', 'gameMode', 'mapName',
-            'matchType', 'entryFee', 'prizePool', 'perKill', 'scheduleLabel',
-            'slotNumber', 'ign', 'ffUid', 'status', 'roomId', 'roomPassword',
-            'createdAt', 'updatedAt'
-          ]) &&
           isValidTimestamp(incoming().createdAt) &&
           isValidTimestamp(incoming().updatedAt) &&
           isValidMatchRegistration(incoming(), userId);
@@ -254,13 +360,6 @@ service cloud.firestore {
 
         allow create: if (isOwner(userId) || isAdmin()) &&
           isValidId(transactionId) &&
-          incoming().keys().hasAll([
-            'userId', 'type', 'amount', 'method', 'status', 'note', 'createdAt', 'updatedAt'
-          ]) &&
-          incoming().keys().hasOnly([
-            'userId', 'type', 'amount', 'method', 'accountNumber', 'trxId', 'invoiceId',
-            'status', 'note', 'createdAt', 'updatedAt'
-          ]) &&
           isValidTimestamp(incoming().createdAt) &&
           isValidTimestamp(incoming().updatedAt) &&
           isValidWalletTransaction(incoming(), userId);
@@ -273,7 +372,7 @@ service cloud.firestore {
           incoming().amount == existing().amount &&
           incoming().createdAt == existing().createdAt &&
           isValidTimestamp(incoming().updatedAt) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'verifyMode', 'updatedAt']);
 
         allow delete: if false;
       }
@@ -285,12 +384,6 @@ service cloud.firestore {
 
         allow create: if (isOwner(userId) || isAdmin()) &&
           isValidId(notificationId) &&
-          incoming().keys().hasAll([
-            'userId', 'title', 'body', 'category', 'unread', 'createdAt', 'updatedAt'
-          ]) &&
-          incoming().keys().hasOnly([
-            'userId', 'title', 'body', 'category', 'unread', 'createdAt', 'updatedAt'
-          ]) &&
           isValidTimestamp(incoming().createdAt) &&
           isValidTimestamp(incoming().updatedAt) &&
           isValidNotification(incoming(), userId);
@@ -313,12 +406,6 @@ service cloud.firestore {
 
         allow create: if isOwner(userId) &&
           isValidId(orderId) &&
-          incoming().keys().hasAll([
-            'userId', 'packageName', 'diamonds', 'price', 'playerUid', 'method', 'status', 'createdAt', 'updatedAt'
-          ]) &&
-          incoming().keys().hasOnly([
-            'userId', 'packageName', 'diamonds', 'price', 'playerUid', 'method', 'status', 'createdAt', 'updatedAt'
-          ]) &&
           isValidTimestamp(incoming().createdAt) &&
           isValidTimestamp(incoming().updatedAt) &&
           isValidTopUpOrder(incoming(), userId);
@@ -342,12 +429,6 @@ service cloud.firestore {
 
         allow create: if isOwner(userId) &&
           isValidId(promoId) &&
-          incoming().keys().hasAll([
-            'userId', 'videoUrl', 'platform', 'status', 'rewardAmount', 'createdAt', 'updatedAt'
-          ]) &&
-          incoming().keys().hasOnly([
-            'userId', 'videoUrl', 'platform', 'status', 'rewardAmount', 'createdAt', 'updatedAt'
-          ]) &&
           isValidTimestamp(incoming().createdAt) &&
           isValidTimestamp(incoming().updatedAt) &&
           isValidVideoPromo(incoming(), userId);

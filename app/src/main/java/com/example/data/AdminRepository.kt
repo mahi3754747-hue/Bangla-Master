@@ -6,6 +6,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -89,6 +91,55 @@ class AdminRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    fun observeAllSupportThreads(): Flow<List<SupportThread>> = flow {
+        emitAll(
+            db.collection("supportChats")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(SupportThread::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .catch { e -> rethrowAdminError(e, OperationType.LIST, "supportChats") }
+        )
+    }
+
+    fun observeThreadMessages(userId: String): Flow<List<SupportMessage>> = flow {
+        emitAll(
+            db.collection("supportChats").document(userId)
+                .collection("messages")
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(SupportMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
+    fun observeAllGameModes(): Flow<List<GameModeDoc>> = flow {
+        emitAll(
+            db.collection("gameModes")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(GameModeDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.sortOrder }
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
+    fun observeAllTournaments(): Flow<List<TournamentDoc>> = flow {
+        emitAll(
+            db.collection("tournaments")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(TournamentDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.isLive }
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
     private fun rethrowAdminError(error: Throwable, op: OperationType, path: String): Nothing {
         val firestoreError = generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()
@@ -101,11 +152,269 @@ class AdminRepository(private val db: FirebaseFirestore) {
         throw error
     }
 
+    // --- Game Modes CRUD ---
+    suspend fun saveGameMode(mode: GameModeDoc): Result<Unit> = runCatching {
+        requireAdmin()
+        val safeId = mode.id.trim().lowercase().replace(Regex("[^a-z0-9_\\-]"), "_")
+            .ifBlank { "mode_${System.currentTimeMillis()}" }.take(60)
+        val payload = mapOf(
+            "id" to safeId,
+            "title" to mode.title.trim().take(50),
+            "subtitle" to mode.subtitle.trim().take(80),
+            "accentIndex" to mode.accentIndex.coerceIn(0L, 10L),
+            "imageUrl" to mode.imageUrl.trim().take(600),
+            "presetKey" to mode.presetKey.trim().take(40).ifBlank { "br" },
+            "sortOrder" to mode.sortOrder.coerceIn(0L, 1000L),
+            "active" to mode.active,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("gameModes").document(safeId).set(payload).await()
+    }
+
+    suspend fun deleteGameMode(modeId: String): Result<Unit> = runCatching {
+        requireAdmin()
+        db.collection("gameModes").document(modeId).delete().await()
+    }
+
+    // --- Tournaments / Matches CRUD ---
+    suspend fun saveTournament(doc: TournamentDoc): Result<Unit> = runCatching {
+        requireAdmin()
+        val safeId = doc.id.trim().lowercase().replace(Regex("[^a-z0-9_\\-]"), "_")
+            .ifBlank { "match_${System.currentTimeMillis()}" }.take(80)
+        val payload = mapOf(
+            "id" to safeId,
+            "title" to doc.title.trim().take(100),
+            "modeId" to doc.modeId.trim().take(60).ifBlank { "br_match" },
+            "modeTitle" to doc.modeTitle.trim().take(50).ifBlank { "BR Match" },
+            "gameName" to doc.gameName.trim().take(40).ifBlank { "Free Fire" },
+            "matchType" to doc.matchType.trim().take(30).ifBlank { "Squad" },
+            "mapName" to doc.mapName.trim().take(40).ifBlank { "Bermuda" },
+            "version" to doc.version.trim().take(40).ifBlank { "TPP Mobile" },
+            "scheduleLabel" to doc.scheduleLabel.trim().take(60).ifBlank { "Today • 09:00 PM" },
+            "entryFee" to doc.entryFee.coerceIn(0L, 50000L),
+            "prizePool" to doc.prizePool.coerceIn(0L, 1_000_000L),
+            "perKill" to doc.perKill.coerceIn(0L, 10_000L),
+            "totalSlots" to doc.totalSlots.coerceIn(2L, 200L),
+            "filledSlots" to doc.filledSlots.coerceIn(0L, 200L),
+            "isLive" to (doc.status == "LIVE" || doc.isLive),
+            "isFeatured" to doc.isFeatured,
+            "status" to doc.status.take(20).ifBlank { "UPCOMING" },
+            "roomId" to doc.roomId.trim().take(40),
+            "roomPassword" to doc.roomPassword.trim().take(40),
+            "bannerUrl" to doc.bannerUrl.trim().take(600),
+            "presetKey" to doc.presetKey.trim().take(40).ifBlank { "br" },
+            "winnerText" to doc.winnerText.trim().take(200),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("tournaments").document(safeId).set(payload).await()
+    }
+
+    suspend fun deleteTournament(tournamentId: String): Result<Unit> = runCatching {
+        requireAdmin()
+        db.collection("tournaments").document(tournamentId).delete().await()
+    }
+
+    // --- Animated Badges Assignment (V-Badge, Pro Badge, etc.) ---
+    suspend fun assignPlayerBadges(user: UserProfile, badges: List<String>): Result<Unit> = runCatching {
+        requireAdmin()
+        val cleanBadges = badges.distinct().take(10)
+        val batch = db.batch()
+        batch.update(
+            userDoc(user.userId),
+            mapOf(
+                "badges" to cleanBadges,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.set(
+            db.collection("publicLeaderboard").document(user.userId),
+            mapOf(
+                "userId" to user.userId,
+                "displayName" to user.displayName.ifBlank { "Player" },
+                "ign" to user.ign,
+                "badges" to cleanBadges,
+                "totalMatches" to user.totalMatches,
+                "totalKills" to user.totalKills,
+                "totalWins" to user.totalWins,
+                "totalEarnings" to user.totalEarnings,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ),
+            SetOptions.merge()
+        )
+        if (cleanBadges.isNotEmpty()) {
+            batch.set(
+                userDoc(user.userId).collection("notifications").document(),
+                mapOf(
+                    "userId" to user.userId,
+                    "title" to "নতুন ব্যাজ আনলক হয়েছে!",
+                    "body" to "অ্যাডমিন আপনাকে ${cleanBadges.joinToString(", ")} ব্যাজ প্রদান করেছেন।",
+                    "category" to "BADGE",
+                    "unread" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+        batch.commit().await()
+    }
+
+    // --- Support Chat Admin Reply ---
+    suspend fun replyToSupportChat(
+        userId: String,
+        playerName: String,
+        replyText: String
+    ): Result<Unit> = runCatching {
+        requireAdmin()
+        val cleanText = replyText.trim().take(1000)
+        require(cleanText.isNotBlank()) { "Reply cannot be empty" }
+        val chatRef = db.collection("supportChats").document(userId)
+        val msgRef = chatRef.collection("messages").document()
+        val batch = db.batch()
+        batch.set(
+            chatRef,
+            mapOf(
+                "userId" to userId,
+                "userName" to playerName.ifBlank { "Player" }.take(60),
+                "lastMessage" to cleanText.take(380),
+                "lastSenderRole" to "ADMIN",
+                "unreadByAdmin" to false,
+                "unreadByPlayer" to true,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ),
+            SetOptions.merge()
+        )
+        batch.set(
+            msgRef,
+            mapOf(
+                "text" to cleanText,
+                "senderRole" to "ADMIN",
+                "senderName" to "Bangla Master Support",
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.set(
+            userDoc(userId).collection("notifications").document(),
+            mapOf(
+                "userId" to userId,
+                "title" to "সাপোর্ট থেকে নতুন রিপ্লাই!",
+                "body" to cleanText.take(120),
+                "category" to "SUPPORT",
+                "unread" to true,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.commit().await()
+    }
+
+    // --- Spin Config & Tutorials Config ---
+    suspend fun saveSpinConfig(config: SpinConfig): Result<Unit> = runCatching {
+        requireAdmin()
+        val segmentsPayload = config.segments.take(12).map { seg ->
+            mapOf(
+                "label" to seg.label.trim().take(16).ifBlank { "৳${seg.amount}" },
+                "amount" to seg.amount.coerceIn(0L, 1000L),
+                "colorIndex" to seg.colorIndex.coerceIn(0L, 7L),
+                "weight" to seg.weight.coerceIn(1L, 100L)
+            )
+        }
+        db.collection("appConfig").document("spin").set(
+            mapOf(
+                "enabled" to config.enabled,
+                "dailyLimit" to config.dailyLimit.coerceIn(1L, 5L),
+                "segments" to segmentsPayload,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    suspend fun saveTutorialsConfig(config: TutorialsConfig): Result<Unit> = runCatching {
+        requireAdmin()
+        val itemsPayload = config.items.take(20).mapIndexed { idx, item ->
+            mapOf(
+                "id" to item.id.ifBlank { "tut_$idx" },
+                "title" to item.title.trim().take(100),
+                "subtitle" to item.subtitle.trim().take(140),
+                "videoUrl" to item.videoUrl.trim().take(350),
+                "thumbnailUrl" to item.thumbnailUrl.trim().take(500),
+                "presetKey" to item.presetKey.trim().take(30).ifBlank { "hero" }
+            )
+        }
+        db.collection("appConfig").document("tutorials").set(
+            mapOf(
+                "items" to itemsPayload,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    suspend fun awardWinningPrize(user: UserProfile, amount: Long, note: String): Result<Unit> = runCatching {
+        requireAdmin()
+        require(amount in 1L..500_000L) { "Amount must be valid" }
+        val newWinning = (user.winningBalance + amount).coerceAtMost(1_000_000L)
+        val newWallet = (user.depositBalance + newWinning).coerceAtMost(1_000_000L)
+        val newEarnings = (user.totalEarnings + amount).coerceAtMost(10_000_000L)
+        val newWins = user.totalWins + 1L
+
+        val batch = db.batch()
+        batch.update(
+            userDoc(user.userId),
+            mapOf(
+                "winningBalance" to newWinning,
+                "walletBalance" to newWallet,
+                "totalEarnings" to newEarnings,
+                "totalWins" to newWins,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.set(
+            db.collection("publicLeaderboard").document(user.userId),
+            mapOf(
+                "userId" to user.userId,
+                "displayName" to user.displayName.ifBlank { "Player" },
+                "ign" to user.ign,
+                "badges" to user.badges,
+                "totalMatches" to user.totalMatches,
+                "totalKills" to user.totalKills,
+                "totalWins" to newWins,
+                "totalEarnings" to newEarnings,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ),
+            SetOptions.merge()
+        )
+        batch.set(
+            userDoc(user.userId).collection("transactions").document(),
+            mapOf(
+                "userId" to user.userId,
+                "type" to "WINNING",
+                "amount" to amount,
+                "method" to "Match Prize",
+                "verifyMode" to "AUTO",
+                "status" to "COMPLETED",
+                "note" to note.trim().ifBlank { "Winning Prize Credit" }.take(180),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.set(
+            userDoc(user.userId).collection("notifications").document(),
+            mapOf(
+                "userId" to user.userId,
+                "title" to "উইনিং প্রাইজ পেয়েছেন!",
+                "body" to "অভিনন্দন! আপনার Winning ব্যালেন্সে ৳$amount যোগ হয়েছে।",
+                "category" to "WALLET",
+                "unread" to true,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.commit().await()
+    }
+
     suspend fun approveDeposit(tx: WalletTransaction): Result<Unit> = runCatching {
         requireAdmin()
         require(tx.userId.isNotBlank() && tx.id.isNotBlank()) { "Invalid transaction" }
-        val profileSnap = userDoc(tx.userId).get().await()
-        val profile = profileSnap.toObject(UserProfile::class.java)
+        val profile = userDoc(tx.userId).get().await().toObject(UserProfile::class.java)
             ?: error("User profile not found")
 
         val newDeposit = (profile.depositBalance + tx.amount).coerceAtMost(1_000_000L)
@@ -116,7 +425,8 @@ class AdminRepository(private val db: FirebaseFirestore) {
             userDoc(tx.userId).collection("transactions").document(tx.id),
             mapOf(
                 "status" to "COMPLETED",
-                "note" to "${tx.note} • Approved".take(160),
+                "verifyMode" to "MANUAL",
+                "note" to "${tx.note} • Approved".take(180),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         )
@@ -151,7 +461,7 @@ class AdminRepository(private val db: FirebaseFirestore) {
             userDoc(tx.userId).collection("transactions").document(tx.id),
             mapOf(
                 "status" to "REJECTED",
-                "note" to "${tx.note} • Rejected".take(160),
+                "note" to "${tx.note} • Rejected".take(180),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         )
@@ -178,19 +488,7 @@ class AdminRepository(private val db: FirebaseFirestore) {
             userDoc(tx.userId).collection("transactions").document(tx.id),
             mapOf(
                 "status" to "COMPLETED",
-                "note" to "${tx.note} • Paid".take(160),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
-        batch.set(
-            userDoc(tx.userId).collection("notifications").document(),
-            mapOf(
-                "userId" to tx.userId,
-                "title" to "উইথড্র সম্পন্ন হয়েছে!",
-                "body" to "৳${tx.amount} আপনার ${tx.method} (${tx.accountNumber}) নম্বরে পাঠানো হয়েছে।",
-                "category" to "WALLET",
-                "unread" to true,
-                "createdAt" to FieldValue.serverTimestamp(),
+                "note" to "${tx.note} • Paid".take(180),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         )
@@ -204,13 +502,12 @@ class AdminRepository(private val db: FirebaseFirestore) {
             ?: error("User profile not found")
         val newWinning = (profile.winningBalance + tx.amount).coerceAtMost(1_000_000L)
         val newWallet = (profile.depositBalance + newWinning).coerceAtMost(1_000_000L)
-
         val batch = db.batch()
         batch.update(
             userDoc(tx.userId).collection("transactions").document(tx.id),
             mapOf(
                 "status" to "REJECTED",
-                "note" to "${tx.note} • Refunded".take(160),
+                "note" to "${tx.note} • Refunded".take(180),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         )
@@ -222,66 +519,25 @@ class AdminRepository(private val db: FirebaseFirestore) {
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         )
-        batch.set(
-            userDoc(tx.userId).collection("notifications").document(),
-            mapOf(
-                "userId" to tx.userId,
-                "title" to "উইথড্র বাতিল ও রিফান্ড",
-                "body" to "৳${tx.amount} আপনার Winning ব্যালেন্সে ফেরত দেওয়া হয়েছে।",
-                "category" to "WALLET",
-                "unread" to true,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
         batch.commit().await()
     }
 
     suspend fun deliverTopUpOrder(order: TopUpOrder): Result<Unit> = runCatching {
         requireAdmin()
-        require(order.userId.isNotBlank() && order.id.isNotBlank()) { "Invalid order" }
-        val batch = db.batch()
-        batch.update(
-            userDoc(order.userId).collection("topupOrders").document(order.id),
-            mapOf(
-                "status" to "DELIVERED",
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
-        batch.set(
-            userDoc(order.userId).collection("notifications").document(),
-            mapOf(
-                "userId" to order.userId,
-                "title" to "ডায়মন্ড টপ-আপ ডেলিভার্ড!",
-                "body" to "${order.packageName} আপনার UID ${order.playerUid}-তে পাঠানো হয়েছে।",
-                "category" to "WALLET",
-                "unread" to true,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
-        batch.commit().await()
+        userDoc(order.userId).collection("topupOrders").document(order.id)
+            .update(mapOf("status" to "DELIVERED", "updatedAt" to FieldValue.serverTimestamp())).await()
     }
 
     suspend fun approveVideoPromo(promo: VideoPromoSubmission, rewardAmount: Long): Result<Unit> = runCatching {
         requireAdmin()
-        require(promo.userId.isNotBlank() && promo.id.isNotBlank()) { "Invalid submission" }
-        require(rewardAmount in 0L..10000L) { "Reward must be 0–10000" }
         val profile = userDoc(promo.userId).get().await().toObject(UserProfile::class.java)
             ?: error("User profile not found")
-
         val newWinning = (profile.winningBalance + rewardAmount).coerceAtMost(1_000_000L)
         val newWallet = (profile.depositBalance + newWinning).coerceAtMost(1_000_000L)
-        val newEarnings = (profile.totalEarnings + rewardAmount).coerceAtMost(10_000_000L)
-
         val batch = db.batch()
         batch.update(
             userDoc(promo.userId).collection("videoPromos").document(promo.id),
-            mapOf(
-                "status" to "APPROVED",
-                "rewardAmount" to rewardAmount,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
+            mapOf("status" to "APPROVED", "rewardAmount" to rewardAmount, "updatedAt" to FieldValue.serverTimestamp())
         )
         if (rewardAmount > 0L) {
             batch.update(
@@ -289,64 +545,18 @@ class AdminRepository(private val db: FirebaseFirestore) {
                 mapOf(
                     "winningBalance" to newWinning,
                     "walletBalance" to newWallet,
-                    "totalEarnings" to newEarnings,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.set(
-                userDoc(promo.userId).collection("transactions").document(),
-                mapOf(
-                    "userId" to promo.userId,
-                    "type" to "BONUS",
-                    "amount" to rewardAmount,
-                    "method" to "Promo",
-                    "status" to "COMPLETED",
-                    "note" to "Video Promotion Reward (${promo.platform})".take(160),
-                    "createdAt" to FieldValue.serverTimestamp(),
+                    "totalEarnings" to (profile.totalEarnings + rewardAmount),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
         }
-        batch.set(
-            userDoc(promo.userId).collection("notifications").document(),
-            mapOf(
-                "userId" to promo.userId,
-                "title" to "ভিডিও প্রমোশন অ্যাপ্রুভ!",
-                "body" to "অভিনন্দন! আপনার ${promo.platform} ভিডিওর জন্য ৳$rewardAmount বোনাস যোগ হয়েছে।",
-                "category" to "PROMO",
-                "unread" to true,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
         batch.commit().await()
     }
 
     suspend fun rejectVideoPromo(promo: VideoPromoSubmission): Result<Unit> = runCatching {
         requireAdmin()
-        require(promo.userId.isNotBlank() && promo.id.isNotBlank()) { "Invalid submission" }
-        val batch = db.batch()
-        batch.update(
-            userDoc(promo.userId).collection("videoPromos").document(promo.id),
-            mapOf(
-                "status" to "REJECTED",
-                "rewardAmount" to 0L,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
-        batch.set(
-            userDoc(promo.userId).collection("notifications").document(),
-            mapOf(
-                "userId" to promo.userId,
-                "title" to "ভিডিও প্রমোশন বাতিল",
-                "body" to "আপনার জমা দেওয়া ভিডিও লিংকটি শর্ত পূরণ করেনি।",
-                "category" to "PROMO",
-                "unread" to true,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
-        batch.commit().await()
+        userDoc(promo.userId).collection("videoPromos").document(promo.id)
+            .update(mapOf("status" to "REJECTED", "rewardAmount" to 0L, "updatedAt" to FieldValue.serverTimestamp())).await()
     }
 
     suspend fun updateMatchRoom(
@@ -357,17 +567,12 @@ class AdminRepository(private val db: FirebaseFirestore) {
     ): Result<Unit> = runCatching {
         requireAdmin()
         val docId = reg.id.ifBlank { reg.tournamentId }
-        require(reg.userId.isNotBlank() && docId.isNotBlank()) { "Invalid registration" }
-        val cleanId = roomId.trim().take(40)
-        val cleanPass = roomPassword.trim().take(40)
-        require(status in listOf("REGISTERED", "LIVE", "COMPLETED")) { "Invalid status" }
-
         val batch = db.batch()
         batch.update(
             userDoc(reg.userId).collection("registrations").document(docId),
             mapOf(
-                "roomId" to cleanId,
-                "roomPassword" to cleanPass,
+                "roomId" to roomId.trim().take(40),
+                "roomPassword" to roomPassword.trim().take(40),
                 "status" to status,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -377,7 +582,7 @@ class AdminRepository(private val db: FirebaseFirestore) {
             mapOf(
                 "userId" to reg.userId,
                 "title" to "Room ID আপডেট হয়েছে!",
-                "body" to "${reg.tournamentTitle} • ID: $cleanId • Pass: $cleanPass",
+                "body" to "${reg.tournamentTitle} • ID: ${roomId.trim()} • Pass: ${roomPassword.trim()}",
                 "category" to "ROOM",
                 "unread" to true,
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -398,7 +603,6 @@ class AdminRepository(private val db: FirebaseFirestore) {
         val safeWinning = newWinning.coerceIn(0L, 1_000_000L)
         val safeWallet = (safeDeposit + safeWinning).coerceIn(0L, 1_000_000L)
         val delta = safeWallet - user.walletBalance
-
         val batch = db.batch()
         batch.update(
             userDoc(user.userId),
@@ -417,6 +621,7 @@ class AdminRepository(private val db: FirebaseFirestore) {
                     "type" to if (delta > 0L) "BONUS" else "ENTRY_FEE",
                     "amount" to kotlin.math.abs(delta),
                     "method" to "Admin",
+                    "verifyMode" to "MANUAL",
                     "status" to "COMPLETED",
                     "note" to note.trim().ifBlank { "Admin balance adjustment" }.take(160),
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -424,18 +629,6 @@ class AdminRepository(private val db: FirebaseFirestore) {
                 )
             )
         }
-        batch.set(
-            userDoc(user.userId).collection("notifications").document(),
-            mapOf(
-                "userId" to user.userId,
-                "title" to "ব্যালেন্স আপডেট",
-                "body" to "অ্যাডমিন আপনার ওয়ালেট আপডেট করেছেন। বর্তমান ব্যালেন্স: ৳$safeWallet",
-                "category" to "WALLET",
-                "unread" to true,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
         batch.commit().await()
     }
 
@@ -443,11 +636,18 @@ class AdminRepository(private val db: FirebaseFirestore) {
         requireAdmin()
         val payload = mapOf(
             "sendMoneyNumber" to settings.sendMoneyNumber.trim().take(25),
+            "bkashNumber" to settings.bkashNumber.trim().take(25),
+            "nagadNumber" to settings.nagadNumber.trim().take(25),
+            "rocketNumber" to settings.rocketNumber.trim().take(25),
             "marqueeText" to settings.marqueeText.trim().take(300),
+            "winnersTickerText" to settings.winnersTickerText.trim().take(400),
             "popupTitle" to settings.popupTitle.trim().take(80),
             "popupBody" to settings.popupBody.trim().take(600),
             "popupEnabled" to settings.popupEnabled,
             "minWithdraw" to settings.minWithdraw.coerceIn(10L, 10000L),
+            "autoDepositEnabled" to settings.autoDepositEnabled,
+            "gatewayApiUrl" to settings.gatewayApiUrl.trim().take(300),
+            "referralBonus" to settings.referralBonus.coerceIn(0L, 500L),
             "updatedAt" to FieldValue.serverTimestamp()
         )
         db.collection("appConfig").document("settings").set(payload).await()

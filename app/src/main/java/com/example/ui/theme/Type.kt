@@ -29,6 +29,8 @@ val PlusJakartaSansFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Bold)
 )
 
+val DisplayFontFamily = RajdhaniFontFamily
+
 val Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = RajdhaniFontFamily,
@@ -109,3 +111,5 @@ val Typography = Typography(
         lineHeight = 14.sp
     )
 )
+
+val BanglaMasterTypography = Typography

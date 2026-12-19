@@ -6,11 +6,19 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AppNotification
 import com.example.data.AppSettings
 import com.example.data.BanglaMasterRepository
+import com.example.data.DefaultPresets
 import com.example.data.GameCategory
+import com.example.data.GameModeDoc
 import com.example.data.MatchRegistration
+import com.example.data.PublicLeaderboardDoc
+import com.example.data.SpinConfig
+import com.example.data.SpinSegment
+import com.example.data.SupportMessage
 import com.example.data.TopUpOrder
 import com.example.data.TopUpPackage
 import com.example.data.Tournament
+import com.example.data.TournamentDoc
+import com.example.data.TutorialsConfig
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.data.VideoPromoSubmission
@@ -28,12 +36,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class AppTab(val label: String) {
-    PLAY("Play"),
-    MY_MATCHES("My Matches"),
-    TOPUP("Topup"),
-    RESULTS("Results"),
-    PROFILE("Profile")
+// 4-tab frosted bottom bar matching the light-first XEB TOUR reference design
+enum class AppTab(val label: String, val labelBn: String) {
+    HOME("HOME", "হোম"),
+    MY_MATCHES("MY MATCHES", "ম্যাচ"),
+    RESULTS("RESULT", "রেজাল্ট"),
+    PROFILE("PROFILE", "প্রোফাইল")
 }
 
 sealed interface SubScreen {
@@ -44,8 +52,17 @@ sealed interface SubScreen {
     data object History : SubScreen
     data object VideoPromo : SubScreen
     data object Leaderboard : SubScreen
+    data object Achievements : SubScreen
+    data object DailySpin : SubScreen
+    data object InviteFriends : SubScreen
+    data object AiHub : SubScreen
+    data class AiChat(val persona: AiCoachPersona) : SubScreen
+    data object SupportChat : SubScreen
     data object MyProfile : SubScreen
+    data object TopUp : SubScreen
+    data object DeveloperInfo : SubScreen
     data object AdminPanel : SubScreen
+    data class ModeMatches(val mode: GameModeDoc) : SubScreen
     data class CategoryMatches(val category: GameCategory) : SubScreen
     data class MatchDetail(val tournament: Tournament) : SubScreen
 }
@@ -55,25 +72,22 @@ class BanglaMasterViewModel(
     val currentUserId: String
 ) : ViewModel() {
 
-    private val _selectedTab = MutableStateFlow(AppTab.PLAY)
+    private val _selectedTab = MutableStateFlow(AppTab.HOME)
     val selectedTab: StateFlow<AppTab> = _selectedTab.asStateFlow()
 
     private val _subScreen = MutableStateFlow<SubScreen>(SubScreen.None)
     val subScreen: StateFlow<SubScreen> = _subScreen.asStateFlow()
 
-    private val _showBonusPopup = MutableStateFlow(true)
+    private val _showBonusPopup = MutableStateFlow(false) // Disabled on first paint for clean Light Home
     val showBonusPopup: StateFlow<Boolean> = _showBonusPopup.asStateFlow()
 
     private val _showNotifications = MutableStateFlow(false)
     val showNotifications: StateFlow<Boolean> = _showNotifications.asStateFlow()
 
-    private val _showSupportSheet = MutableStateFlow(false)
-    val showSupportSheet: StateFlow<Boolean> = _showSupportSheet.asStateFlow()
-
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
-    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 6)
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events = _events.asSharedFlow()
 
     val profileState: StateFlow<UiState<UserProfile?>> = repository.observeProfile(currentUserId)
@@ -115,6 +129,30 @@ class BanglaMasterViewModel(
         repository.observeAppSettings()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AppSettings())
 
+    val spinConfig: StateFlow<SpinConfig> =
+        repository.observeSpinConfig()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), SpinConfig())
+
+    val tutorialsConfig: StateFlow<TutorialsConfig> =
+        repository.observeTutorialsConfig()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), TutorialsConfig())
+
+    val gameModes: StateFlow<List<GameModeDoc>> =
+        repository.observeGameModes()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DefaultPresets.defaultModes)
+
+    val tournaments: StateFlow<List<TournamentDoc>> =
+        repository.observeTournaments()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DefaultPresets.defaultTournaments)
+
+    val publicLeaderboard: StateFlow<List<PublicLeaderboardDoc>> =
+        repository.observePublicLeaderboard()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val supportMessages: StateFlow<List<SupportMessage>> =
+        repository.observeSupportMessages(currentUserId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     init {
         viewModelScope.launch {
             repository.ensureProfileInitialized().onFailure { err ->
@@ -122,6 +160,8 @@ class BanglaMasterViewModel(
             }
         }
     }
+
+    fun todayKey(): String = repository.todayDateKey()
 
     private suspend fun <T> handleStreamError(
         error: Throwable,
@@ -158,12 +198,66 @@ class BanglaMasterViewModel(
         _showNotifications.value = visible
     }
 
-    fun setSupportVisible(visible: Boolean) {
-        _showSupportSheet.value = visible
-    }
-
     fun showToast(message: String) {
         _events.tryEmit(message)
+    }
+
+    fun acceptRulesWithSignature(signatureText: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.acceptRulesWithSignature(signatureText)
+            _isBusy.value = false
+            res.onSuccess {
+                _events.tryEmit("নিয়মাবলী ও স্বাক্ষর সংরক্ষিত হয়েছে! স্বাগতম।")
+                onSuccess()
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "স্বাক্ষর সেভ করা যায়নি")
+            }
+        }
+    }
+
+    fun claimDailySpin(segment: SpinSegment, onDone: (Long) -> Unit = {}) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.claimDailySpin(segment, profile)
+            _isBusy.value = false
+            res.onSuccess {
+                if (segment.amount > 0L) {
+                    _events.tryEmit("অভিনন্দন! আপনি স্পিন করে ৳${segment.amount} জিতেছেন!")
+                } else {
+                    _events.tryEmit("আজকের জন্য ধন্যবাদ! আগামীকাল আবার চেষ্টা করুন।")
+                }
+                onDone(segment.amount)
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "স্পিন ক্লেইম করা যায়নি")
+            }
+        }
+    }
+
+    fun applyReferralCode(code: String) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        val bonus = appSettings.value.referralBonus
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.applyReferralCode(code, profile, bonus)
+            _isBusy.value = false
+            res.onSuccess {
+                _events.tryEmit("রেফারেল কোড সফল! ৳$bonus বোনাস ওয়ালেটে যোগ হয়েছে।")
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "রেফারেল কোড কাজ করেনি")
+            }
+        }
+    }
+
+    fun sendSupportMessage(text: String) {
+        val profile = (profileState.value as? UiState.Success)?.data
+        viewModelScope.launch {
+            val res = repository.sendSupportMessage(text, profile)
+            res.onFailure { err ->
+                _events.tryEmit(err.message ?: "মেসেজ পাঠানো যায়নি")
+            }
+        }
     }
 
     fun joinTournament(
@@ -220,12 +314,20 @@ class BanglaMasterViewModel(
         trxId: String,
         onSuccess: () -> Unit
     ) {
+        val profile = (profileState.value as? UiState.Success)?.data
+        val autoEnabled = appSettings.value.autoDepositEnabled
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.submitDepositRequest(amount, method, invoiceId, senderNumber, trxId)
+            val result = repository.submitDepositRequest(
+                amount, method, invoiceId, senderNumber, trxId, profile, autoEnabled
+            )
             _isBusy.value = false
-            result.onSuccess {
-                _events.tryEmit("৳$amount ($method) পেমেন্ট ভেরিফিকেশনের জন্য জমা হয়েছে!")
+            result.onSuccess { wasAuto ->
+                if (wasAuto) {
+                    _events.tryEmit("অটো ডিপোজিট সফল! ৳$amount আপনার ওয়ালেটে যোগ হয়েছে।")
+                } else {
+                    _events.tryEmit("৳$amount ($method) অ্যাডমিন ভেরিফিকেশনের জন্য জমা হয়েছে!")
+                }
                 onSuccess()
             }.onFailure { err ->
                 _events.tryEmit(err.message ?: "Deposit request failed")

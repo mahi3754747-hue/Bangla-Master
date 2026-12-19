@@ -1,0 +1,291 @@
+package com.example.ui
+
+import android.util.Log
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+
+private const val TAG = "AiCoachVM"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
+
+enum class AiCoachPersona(
+    val id: String,
+    val title: String,
+    val titleBn: String,
+    val subtitle: String,
+    val accentHex: Color,
+    val systemPrompt: String,
+    val quickPrompts: List<String>
+) {
+    HEADSHOT_GUIDE(
+        id = "headshot",
+        title = "Gameplay & Headshot AI",
+        titleBn = "হেডশট ও সেটিংস কোচ",
+        subtitle = "Sensitivity, DPI, HUD & Phone Settings",
+        accentHex = Color(0xFF1E78FF),
+        systemPrompt = "You are Bangla Master's elite Free Fire Gameplay, Headshot Sensitivity, and Phone Settings Coach for Bangladeshi players. Reply clearly and practically in natural Bengali (or English if asked). Always give exact sensitivity numbers (General, Red Dot, 2x, 4x, Sniper, Free Look), DPI advice, fire button size %, 2/3/4-finger HUD suggestions, and Android phone settings tweaks when relevant.",
+        quickPrompts = listOf(
+            "4GB RAM ফোনে বেস্ট হেডশট সেনসিটিভিটি দাও",
+            "Desert Eagle ও M1887 ওয়ান-ট্যাপ টিপস",
+            "3-Finger HUD সেটিংস কিভাবে করবো?"
+        )
+    ),
+    MAP_STRATEGY(
+        id = "strategy",
+        title = "Tournament Strategy AI",
+        titleBn = "ম্যাপ ও স্ট্র্যাটেজি কোচ",
+        subtitle = "Drop zones, zone rotation & squad tactics",
+        accentHex = Color(0xFF10B981),
+        systemPrompt = "You are a Free Fire Bangladesh Esports Tournament Coach specializing in Battle Royale (Bermuda, Purgatory, Kalahari, NexTerra) and Clash Squad 4v4 tactics. Give crisp, actionable drop zones, looting speed, safe-zone rotation, and end-zone holding tips in Bengali or English matching the user's language.",
+        quickPrompts = listOf(
+            "Bermuda-তে টুর্নামেন্টের সেফ ড্রপ কোনটি?",
+            "Clash Squad 4v4 জিতার স্ট্র্যাটেজি",
+            "লাস্ট জোনে স্কোয়াড পজিশন টিপস"
+        )
+    ),
+    LAG_FIX(
+        id = "lagfix",
+        title = "Device & Lag Fix AI",
+        titleBn = "ল্যাগ ফিক্স ও FPS অপটিমাইজার",
+        subtitle = "Smooth FPS, RAM cleanup & ping boost",
+        accentHex = Color(0xFF7B42F6),
+        systemPrompt = "You are an Android mobile gaming performance specialist helping Free Fire players in Bangladesh eliminate lag, frame drops, overheating, and high ping. Ask/consider phone RAM, processor, and battery settings, and provide safe, official Android optimization steps (no root or shady apps). Reply concisely in Bengali or English matching the user.",
+        quickPrompts = listOf(
+            "আমার ফোনে 60 FPS স্মুথ গেমপ্লে সেটিংস",
+            "খেলার সময় ফোন গরম ও ল্যাগ কমানোর উপায়",
+            "হাই পিং (Ping 200+) ফিক্স করার টিপস"
+        )
+    ),
+    LOADOUT(
+        id = "loadout",
+        title = "Gun & Skill Loadout AI",
+        titleBn = "গান ও ক্যারেক্টার কম্বো AI",
+        subtitle = "Meta weapon combos & active/passive skills",
+        accentHex = Color(0xFFF59E0B),
+        systemPrompt = "You are a Free Fire meta analyst specializing in weapon combinations, gun attachments, pet skills, and active/passive character skill loadouts for BR Rank, Clash Squad, and Lone Wolf duels. Keep suggestions practical and updated for competitive mobile rooms in Bengali or English matching the user.",
+        quickPrompts = listOf(
+            "BR ম্যাচের বেস্ট ক্যারেক্টার স্কিল কম্বো",
+            "CS রাশারদের জন্য সেরা গান কম্বো",
+            "স্নাইপার প্লেয়ারদের সেরা পেট ও স্কিল"
+        )
+    ),
+    RULES_SUPPORT(
+        id = "support_ai",
+        title = "Rules & Wallet Guide AI",
+        titleBn = "অ্যাপ গাইড ও রুলস AI",
+        subtitle = "Deposits, Withdraws, Room ID & Spin help",
+        accentHex = Color(0xFF06B6D4),
+        systemPrompt = "You are the official AI guide for Bangla Master Esports Tournament App. Explain clearly in Bengali/English how to join matches, find Room ID & Password inside MY MATCHES 15 minutes before start, deposit via Hybrid Auto Deposit (bKash/Nagad/Rocket TrxID), withdraw Winning Balance (min ৳100), claim Daily Free Spin, invite friends for ৳5 bonus, and earn animated V-Badge/Pro Badge from admins.Remind users never to share passwords or use hacks.",
+        quickPrompts = listOf(
+            "Room ID ও Password কোথায় পাবো?",
+            "উইথড্র কত মিনিটে ও কিভাবে হয়?",
+            "V-Badge বা Pro Badge কিভাবে পাবো?"
+        )
+    ),
+    CONTENT_SCRIPT(
+        id = "creator",
+        title = "TikTok & YT Script AI",
+        titleBn = "কনটেন্ট ও স্ক্রিপ্ট AI",
+        subtitle = "Viral hooks & Bangla scripts for promo rewards",
+        accentHex = Color(0xFFEC4899),
+        systemPrompt = "You are a viral Bangladeshi Free Fire TikTok, YouTube Shorts, and Facebook Reels scriptwriter. Help Bangla Master players write punchy 15–45 second Bengali scripts, hooks, captions, and trending hashtags to promote Bangla Master and qualify for the Video Promotion Offer (up to ৳1,000 reward).",
+        quickPrompts = listOf(
+            "TikTok-এ ৳১০০০ অফারের ভাইরাল স্ক্রিপ্ট দাও",
+            "Booyah হাইলাইটস রিলসের ক্যাপশন ও হ্যাশট্যাগ",
+            "YouTube Shorts-এর জন্য ১৫ সেকেন্ডের হুক"
+        )
+    )
+}
+
+data class AiChatBubble(
+    val id: String,
+    val isUser: Boolean,
+    val text: String
+)
+
+sealed interface AiGenState {
+    data object Idle : AiGenState
+    data object Loading : AiGenState
+    data class Streaming(val text: String) : AiGenState
+    data class Error(val message: String) : AiGenState
+}
+
+class AiCoachViewModel : ViewModel() {
+
+    private val _selectedPersona = MutableStateFlow(AiCoachPersona.HEADSHOT_GUIDE)
+    val selectedPersona: StateFlow<AiCoachPersona> = _selectedPersona.asStateFlow()
+
+    private val _messagesByPersona = MutableStateFlow<Map<String, List<AiChatBubble>>>(emptyMap())
+    val messagesByPersona: StateFlow<Map<String, List<AiChatBubble>>> = _messagesByPersona.asStateFlow()
+
+    private val _genState = MutableStateFlow<AiGenState>(AiGenState.Idle)
+    val genState: StateFlow<AiGenState> = _genState.asStateFlow()
+
+    private val modelCache = mutableMapOf<String, Pair<GenerativeModel, GenerativeModel>>()
+
+    private fun modelsFor(persona: AiCoachPersona): Pair<GenerativeModel, GenerativeModel> =
+        modelCache.getOrPut(persona.id) {
+            val sys = content { text(persona.systemPrompt) }
+            val primary = Firebase.ai.generativeModel(
+                modelName = "gemini-4-hydrogen",
+                systemInstruction = sys,
+                generationConfig = generationConfig {
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = ThinkingLevel.LOW
+                    }
+                }
+            )
+            val fallback = Firebase.ai.generativeModel(
+                modelName = "gemini-3.5-flash-lite",
+                systemInstruction = sys,
+                generationConfig = generationConfig {
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = ThinkingLevel.MINIMAL
+                    }
+                }
+            )
+            primary to fallback
+        }
+
+    fun selectPersona(persona: AiCoachPersona) {
+        _selectedPersona.value = persona
+        _genState.value = AiGenState.Idle
+    }
+
+    fun clearChat(persona: AiCoachPersona) {
+        _messagesByPersona.update { map -> map - persona.id }
+        _genState.value = AiGenState.Idle
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { it in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Primary model hit transient failure; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+    }
+
+    fun sendPrompt(rawPrompt: String) {
+        val prompt = rawPrompt.trim()
+        if (prompt.isEmpty() || _genState.value is AiGenState.Loading || _genState.value is AiGenState.Streaming) {
+            return
+        }
+        val persona = _selectedPersona.value
+        val existing = _messagesByPersona.value[persona.id].orEmpty()
+        val historyContent: List<Content> = existing.takeLast(12).map { bubble ->
+            content(if (bubble.isUser) "user" else "model") { text(bubble.text) }
+        }
+
+        val userBubble = AiChatBubble(
+            id = "u_${System.currentTimeMillis()}",
+            isUser = true,
+            text = prompt
+        )
+        _messagesByPersona.update { map ->
+            map + (persona.id to (existing + userBubble))
+        }
+        _genState.value = AiGenState.Loading
+
+        viewModelScope.launch {
+            try {
+                val (primary, fallback) = modelsFor(persona)
+                val finalReply = runWithFallback(primary, fallback) { model ->
+                    val chat = model.startChat(history = historyContent)
+                    val buffer = StringBuilder()
+                    chat.sendMessageStream(prompt).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) {
+                            buffer.append(delta)
+                            _genState.value = AiGenState.Streaming(buffer.toString())
+                        }
+                    }
+                    buffer.toString()
+                }
+                if (finalReply.isNotBlank()) {
+                    val aiBubble = AiChatBubble(
+                        id = "m_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = finalReply.trim()
+                    )
+                    _messagesByPersona.update { map ->
+                        val current = map[persona.id].orEmpty()
+                        map + (persona.id to (current + aiBubble))
+                    }
+                    _genState.value = AiGenState.Idle
+                } else {
+                    _genState.value = AiGenState.Error("AI থেকে খালি উত্তর এসেছে। আবার চেষ্টা করুন।")
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "AI request timed out", e)
+                _genState.value = AiGenState.Error("সময় শেষ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Firebase AI generation failed", e)
+                _genState.value = AiGenState.Error(
+                    e.localizedMessage ?: "AI কানেকশন সমস্যা হয়েছে। ইন্টারনেট চেক করে আবার চেষ্টা করুন।"
+                )
+            }
+        }
+    }
+}

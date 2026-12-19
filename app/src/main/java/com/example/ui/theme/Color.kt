@@ -1,65 +1,117 @@
 package com.example.ui.theme
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-// Screenshot-matched KBD Esports / Bangla Master palette
-val DarkShell = Color(0xFF121216)
-val DarkAuthHeader = Color(0xFF171717)
-val DarkCard = Color(0xFF1D1E26)
-val DarkElevated = Color(0xFF262834)
-val DarkBorder = Color(0xFF2F3242)
+// --- Light-First XEB TOUR-inspired tokens ---
+val LightBg = Color(0xFFF5F7FB)
+val LightSurface = Color(0xFFFFFFFF)
+val LightSurfaceAlt = Color(0xFFEDF2FA)
+val LightBorder = Color(0xFFE3EAF4)
+val LightTextPrimary = Color(0xFF0F172A)
+val LightTextMuted = Color(0xFF64748B)
+val LightTextSecondary = Color(0xFF475569)
 
-// Light Card & Flow Surfaces (Add Money, Video Promo, Leaderboard body)
-val LightBg = Color(0xFFF5F6FA)
-val CardWhite = Color(0xFFFFFFFF)
-val LightBorder = Color(0xFFE4E7F0)
-val LightChipLavender = Color(0xFFCBD2EC)
-val LightTextPrimary = Color(0xFF171923)
-val LightTextSecondary = Color(0xFF646C80)
+// --- Dark Midnight Toggle tokens ---
+val DarkBg = Color(0xFF0B1120)
+val DarkSurface = Color(0xFF131C31)
+val DarkSurfaceAlt = Color(0xFF1B2742)
+val DarkBorder = Color(0xFFE3EAF4) // Maps cleanly to Light outline for legacy screens
+val DarkTextPrimary = Color(0xFFF8FAFC)
+val DarkTextMuted = Color(0xFF94A3B8)
 
-// Signature Functional Accents (from user screenshots)
-val SunsetOrange = Color(0xFFE85D04)
-val FlameOrange = Color(0xFFFF6D00)
-val DeepIndigo = Color(0xFF5B4BE6)
-val EmeraldAction = Color(0xFF059669)
-val AmberGold = Color(0xFFFFC107)
-val AmberSoftBg = Color(0xFFFFF3E0)
-val SkyBlueTop = Color(0xFF4FC3F7)
-val SkyBlueBottom = Color(0xFF1E88E5)
-val MagentaPromo = Color(0xFFD81B60)
-val CoralVerify = Color(0xFFE57373)
-val SupportFabPurple = Color(0xFF5A45C7)
-val CreamNewBadge = Color(0xFFFFF3CD)
+// --- Core Vibrant Brand Accents ---
+val BrandBlue = Color(0xFF1E78FF)
+val BrandBlueSoft = Color(0xFFDCEEFF)
+val BrandViolet = Color(0xFF7B42F6)
+val BrandCyan = Color(0xFF06B6D4)
+val BrandTeal = Color(0xFF10B981)
+val BrandPink = Color(0xFFEC4899)
+val BrandRose = Color(0xFFF43F5E)
+val BrandGold = Color(0xFFF59E0B)
+val BrandOrange = Color(0xFFF97316)
+val BrandRed = Color(0xFFEF4444)
 
-// Localized Payment Gateways
+// --- Signature Gradients matching reference screenshots ---
+val WalletCardBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFF0F172A), Color(0xFF1E3A8A), Color(0xFF0D9488))
+)
+
+val AddMoneyBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFF10B981), Color(0xFF06B6D4))
+)
+
+val WithdrawBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFFF43F5E), Color(0xFFD946EF))
+)
+
+val SupportFabBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFF10B981), Color(0xFF38BDF8), Color(0xFF6366F1))
+)
+
+val HeroBrandBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFF1E78FF), Color(0xFF7B42F6))
+)
+
+val VBadgeBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFFFF4B2B), Color(0xFFFFB300), Color(0xFFFFD54F))
+)
+
+val ProBadgeBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFF00C6FF), Color(0xFF0072FF), Color(0xFF7B42F6))
+)
+
+// --- Compatible aliases mapped harmoniously to Light-first palette ---
+val DarkShell = LightBg
+val DarkCard = LightSurface
+val DarkElevated = LightSurfaceAlt
+val BgObsidian = LightBg
+val CardWhite = LightSurface
+val SurfaceCard = LightSurface
+val SurfaceElevated = LightSurfaceAlt
+val BorderSubtle = LightBorder
+
+val AmberGold = BrandGold
+val AmberOrange = BrandOrange
+val AmberYellow = Color(0xFFFFC107)
+val AmberSoftBg = Color(0xFFFFF8E1)
+val ElectricViolet = BrandViolet
+val ElectricIndigo = Color(0xFF4F46E5)
+val DeepIndigo = Color(0xFF1E3A8A)
+val EmeraldAction = BrandTeal
+val SunsetOrange = BrandOrange
+val SkyBlueTop = Color(0xFF38BDF8)
+val SkyBlueBottom = Color(0xFF1E78FF)
+val LightChipLavender = Color(0xFFEEE6FF)
+val MagentaPromo = BrandPink
+
+val EsportsCrimson = BrandRose
+val EsportsCyan = BrandCyan
+val EsportsEmerald = BrandTeal
+val EsportsEmeraldDark = Color(0xFF047857)
+val EsportsGold = BrandGold
+
 val BkashPink = Color(0xFFE2136E)
-val NagadOrange = Color(0xFFF66219)
+val NagadOrange = Color(0xFFF6821F)
 val RocketPurple = Color(0xFF8C3494)
-val UpayYellow = Color(0xFFFFD600)
-val UpayBlue = Color(0xFF0057B8)
+val UpayBlue = Color(0xFF0055A5)
+val UpayYellow = Color(0xFFFFC72C)
 
-// Text on dark surfaces (high contrast, fixing original screenshot bug)
-val TextPrimary = Color(0xFFF5F7FA)
-val TextSecondary = Color(0xFFA0A8B8)
-val TextMuted = Color(0xFF7B8396)
+val StatusLive = BrandTeal
+val StatusDanger = BrandRose
+val StatusCyan = BrandCyan
+val TextPrimary = LightTextPrimary
+val TextMuted = LightTextMuted
+val TextSecondary = LightTextSecondary
+val TextSecondaryDark = Color(0xFF475569)
+val NavPillActive = BrandBlueSoft
+val NavIconMuted = Color(0xFF64748B)
+val HeaderBlue = BrandBlue
 
-// Status & Medals
-val StatusLive = Color(0xFFFF3B30)
-val StatusSuccess = Color(0xFF059669)
-val StatusPending = Color(0xFFF59E0B)
-val StatusSilver = Color(0xFFB0BEC5)
-val StatusBronze = Color(0xFFCD7F32)
-
-// Legacy aliases kept for smooth migration
-val BgObsidian = DarkShell
-val BgNavyDeep = DarkCard
-val SurfaceCard = DarkCard
-val SurfaceElevated = DarkElevated
-val BorderSubtle = DarkBorder
-val EsportsEmerald = EmeraldAction
-val EsportsEmeraldDark = Color(0xFFFFFFFF)
-val EsportsCrimson = StatusLive
-val EsportsOrange = FlameOrange
-val EsportsGold = AmberGold
-val EsportsCyan = SkyBlueTop
-val EsportsPurple = DeepIndigo
+val GoldBannerBrush = Brush.horizontalGradient(
+    colors = listOf(Color(0xFFFFC107), Color(0xFFFF8F00))
+)
+val ElectricPurpleBrush = Brush.linearGradient(
+    colors = listOf(BrandBlue, BrandViolet)
+)
+val CardHeroBrush = WalletCardBrush

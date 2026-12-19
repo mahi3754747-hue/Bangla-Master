@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,37 +40,47 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.signOutUser
 import com.example.data.AdminConfig
 import com.example.data.AdminRepository
+import com.example.data.AppLanguage
 import com.example.data.BanglaMasterRepository
+import com.example.data.PreferencesManager
 import com.example.data.UiState
 import com.example.ui.AdminViewModel
+import com.example.ui.AiCoachPersona
+import com.example.ui.AiCoachViewModel
 import com.example.ui.AppTab
 import com.example.ui.BanglaMasterViewModel
 import com.example.ui.SubScreen
 import com.example.ui.components.BanglaMasterBottomBar
 import com.example.ui.components.BanglaMasterNavRail
 import com.example.ui.components.BanglaMasterTopBar
-import com.example.ui.components.BonusAnnouncementDialog
 import com.example.ui.components.SupportFloatingButton
-import com.example.ui.components.SupportGuideSheet
+import com.example.ui.screens.AchievementsScreen
 import com.example.ui.screens.AddMoneyScreen
 import com.example.ui.screens.AdminPanelScreen
+import com.example.ui.screens.AiChatScreen
+import com.example.ui.screens.AiHubScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CategoryMatchesScreen
+import com.example.ui.screens.DailySpinScreen
+import com.example.ui.screens.DeveloperInfoScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.InviteFriendsScreen
 import com.example.ui.screens.LeaderboardScreen
 import com.example.ui.screens.MatchDetailScreen
+import com.example.ui.screens.ModeMatchesScreen
 import com.example.ui.screens.MyMatchesScreen
 import com.example.ui.screens.MyProfileScreen
-import com.example.ui.screens.NotificationsSheet
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ResultsScreen
+import com.example.ui.screens.RulesAgreementScreen
+import com.example.ui.screens.SplashScreen
+import com.example.ui.screens.SupportChatScreen
 import com.example.ui.screens.TopUpScreen
 import com.example.ui.screens.VideoPromoScreen
 import com.example.ui.screens.WalletScreen
 import com.example.ui.screens.WithdrawScreen
 import com.example.ui.theme.BanglaMasterTheme
-import com.example.ui.theme.DarkShell
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -78,23 +90,51 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // STEP 1: Configure App Check with launch intent BEFORE Compose UI, ViewModels, or Firebase ops.
+        configureAppCheck(this, intent)
+
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
                 android.graphics.Color.TRANSPARENT,
                 android.graphics.Color.TRANSPARENT
             )
         )
+
         setContent {
-            BanglaMasterTheme {
-                BanglaMasterRoot()
+            val context = LocalContext.current
+            val prefs = remember(context) { PreferencesManager(context) }
+            val isDark by prefs.isDarkTheme.collectAsStateWithLifecycle(initialValue = false)
+            val language by prefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.ENGLISH)
+            val scope = rememberCoroutineScope()
+
+            BanglaMasterTheme(darkTheme = isDark, language = language) {
+                BanglaMasterRoot(
+                    isDark = isDark,
+                    language = language,
+                    onSetDarkTheme = { enabled -> scope.launch { prefs.setDarkTheme(enabled) } },
+                    onToggleLanguage = {
+                        val next = if (language == AppLanguage.ENGLISH) AppLanguage.BANGLA else AppLanguage.ENGLISH
+                        scope.launch { prefs.setLanguage(next) }
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun BanglaMasterRoot() {
+private fun BanglaMasterRoot(
+    isDark: Boolean,
+    language: AppLanguage,
+    onSetDarkTheme: (Boolean) -> Unit,
+    onToggleLanguage: () -> Unit
+) {
+    var showSplash by remember { mutableStateOf(true) }
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
     DisposableEffect(Unit) {
@@ -105,6 +145,11 @@ private fun BanglaMasterRoot() {
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
+    if (showSplash) {
+        SplashScreen(onFinished = { showSplash = false })
+        return
+    }
+
     val user = currentUser
     if (user == null) {
         AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
@@ -112,7 +157,10 @@ private fun BanglaMasterRoot() {
         key(user.uid) {
             AuthenticatedArenaApp(
                 currentUserId = user.uid,
-                currentUserEmail = user.email
+                currentUserEmail = user.email,
+                isDark = isDark,
+                onSetDarkTheme = onSetDarkTheme,
+                onToggleLanguage = onToggleLanguage
             )
         }
     }
@@ -121,7 +169,10 @@ private fun BanglaMasterRoot() {
 @Composable
 private fun AuthenticatedArenaApp(
     currentUserId: String,
-    currentUserEmail: String?
+    currentUserEmail: String?,
+    isDark: Boolean,
+    onSetDarkTheme: (Boolean) -> Unit,
+    onToggleLanguage: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -131,9 +182,7 @@ private fun AuthenticatedArenaApp(
         key = currentUserId,
         factory = viewModelFactory {
             initializer {
-                val app = checkNotNull(this[APPLICATION_KEY]) {
-                    "APPLICATION_KEY missing from CreationExtras"
-                }
+                val app = checkNotNull(this[APPLICATION_KEY])
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
                 BanglaMasterViewModel(
@@ -144,31 +193,26 @@ private fun AuthenticatedArenaApp(
         }
     )
 
+    val aiViewModel: AiCoachViewModel = viewModel(key = "ai_$currentUserId")
+
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val subScreen by viewModel.subScreen.collectAsStateWithLifecycle()
-    val showBonusPopup by viewModel.showBonusPopup.collectAsStateWithLifecycle()
-    val showNotifications by viewModel.showNotifications.collectAsStateWithLifecycle()
-    val showSupportSheet by viewModel.showSupportSheet.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
 
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val registrationsState by viewModel.registrationsState.collectAsStateWithLifecycle()
     val transactionsState by viewModel.transactionsState.collectAsStateWithLifecycle()
-    val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
     val topUpOrdersState by viewModel.topUpOrdersState.collectAsStateWithLifecycle()
     val videoPromosState by viewModel.videoPromosState.collectAsStateWithLifecycle()
     val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val spinConfig by viewModel.spinConfig.collectAsStateWithLifecycle()
+    val tutorialsConfig by viewModel.tutorialsConfig.collectAsStateWithLifecycle()
+    val gameModes by viewModel.gameModes.collectAsStateWithLifecycle()
+    val tournaments by viewModel.tournaments.collectAsStateWithLifecycle()
+    val publicLeaderboard by viewModel.publicLeaderboard.collectAsStateWithLifecycle()
+    val supportMessages by viewModel.supportMessages.collectAsStateWithLifecycle()
 
     val isAdmin = remember(currentUserEmail) { AdminConfig.isAdminEmail(currentUserEmail) }
-
-    val profile = (profileState as? UiState.Success)?.data
-    val registrations = (registrationsState as? UiState.Success)?.data.orEmpty()
-    val transactions = (transactionsState as? UiState.Success)?.data.orEmpty()
-    val notifications = (notificationsState as? UiState.Success)?.data.orEmpty()
-    val topUpOrders = (topUpOrdersState as? UiState.Success)?.data.orEmpty()
-    val videoPromos = (videoPromosState as? UiState.Success)?.data.orEmpty()
-    val unreadCount = notifications.count { it.unread }
-
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel) {
@@ -177,9 +221,36 @@ private fun AuthenticatedArenaApp(
         }
     }
 
-    // Sub-screen routing with Snackbars
+    // Loading state while initial profile snapshot resolves
+    if (profileState is UiState.Loading) {
+        Box(
+            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        }
+        return
+    }
+
+    val profile = (profileState as? UiState.Success)?.data
+    val registrations = (registrationsState as? UiState.Success)?.data.orEmpty()
+    val transactions = (transactionsState as? UiState.Success)?.data.orEmpty()
+    val topUpOrders = (topUpOrdersState as? UiState.Success)?.data.orEmpty()
+    val videoPromos = (videoPromosState as? UiState.Success)?.data.orEmpty()
+
+    // Mandatory First-Launch Rules Signature Agreement Gate
+    if (profile != null && !profile.rulesAccepted) {
+        RulesAgreementScreen(
+            defaultName = profile.displayName,
+            isBusy = isBusy,
+            onAccept = { sig -> viewModel.acceptRulesWithSignature(sig) }
+        )
+        return
+    }
+
+    // Sub-screen routing
     if (subScreen != SubScreen.None) {
-        Box(modifier = Modifier.fillMaxSize().background(DarkShell)) {
+        Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             when (val screen = subScreen) {
                 SubScreen.Wallet -> WalletScreen(
                     profile = profile,
@@ -187,14 +258,14 @@ private fun AuthenticatedArenaApp(
                     onAddMoneyClick = { viewModel.openSubScreen(SubScreen.AddMoney) },
                     onWithdrawClick = { viewModel.openSubScreen(SubScreen.Withdraw) },
                     onHistoryClick = { viewModel.openSubScreen(SubScreen.History) },
-                    onSupportGuideClick = { viewModel.setSupportVisible(true) }
+                    onSupportGuideClick = { viewModel.openSubScreen(SubScreen.SupportChat) }
                 )
                 SubScreen.AddMoney -> AddMoneyScreen(
                     profile = profile,
                     sendMoneyNumber = appSettings.sendMoneyNumber,
                     isBusy = isBusy,
                     onBack = { viewModel.openSubScreen(SubScreen.Wallet) },
-                    onHelpClick = { viewModel.setSupportVisible(true) },
+                    onHelpClick = { viewModel.openSubScreen(SubScreen.SupportChat) },
                     onSubmitDeposit = { amount, method, invoiceId, senderNumber, trxId ->
                         viewModel.submitDeposit(amount, method, invoiceId, senderNumber, trxId) {
                             viewModel.openSubScreen(SubScreen.History)
@@ -225,8 +296,51 @@ private fun AuthenticatedArenaApp(
                 )
                 SubScreen.Leaderboard -> LeaderboardScreen(
                     profile = profile,
+                    publicPlayers = publicLeaderboard,
                     onBack = viewModel::closeSubScreen
                 )
+                SubScreen.Achievements -> AchievementsScreen(
+                    profile = profile,
+                    onBack = viewModel::closeSubScreen
+                )
+                SubScreen.DailySpin -> DailySpinScreen(
+                    spinConfig = spinConfig,
+                    lastSpinDate = profile?.lastSpinDate.orEmpty(),
+                    todayKey = viewModel.todayKey(),
+                    isBusy = isBusy,
+                    onClaimPrize = { seg -> viewModel.claimDailySpin(seg) },
+                    onBack = viewModel::closeSubScreen
+                )
+                SubScreen.InviteFriends -> InviteFriendsScreen(
+                    profile = profile,
+                    referralBonus = appSettings.referralBonus,
+                    isBusy = isBusy,
+                    onApplyCode = viewModel::applyReferralCode,
+                    onCopyMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                    onBack = viewModel::closeSubScreen
+                )
+                SubScreen.AiHub -> AiHubScreen(
+                    onSelectPersona = { p -> viewModel.openSubScreen(SubScreen.AiChat(p)) },
+                    onBack = viewModel::closeSubScreen
+                )
+                is SubScreen.AiChat -> AiChatScreen(
+                    persona = screen.persona,
+                    aiViewModel = aiViewModel,
+                    onBack = { viewModel.openSubScreen(SubScreen.AiHub) }
+                )
+                SubScreen.SupportChat -> SupportChatScreen(
+                    messages = supportMessages,
+                    onSendMessage = viewModel::sendSupportMessage,
+                    onOpenAiSupport = { viewModel.openSubScreen(SubScreen.AiChat(AiCoachPersona.RULES_SUPPORT)) },
+                    onBack = viewModel::closeSubScreen
+                )
+                SubScreen.TopUp -> TopUpScreen(
+                    profile = profile,
+                    topUpOrders = topUpOrders,
+                    onOrderTopUp = { pkg, uid, method -> viewModel.orderTopUp(pkg, uid, method) },
+                    onAddMoneyClick = { viewModel.openSubScreen(SubScreen.AddMoney) }
+                )
+                SubScreen.DeveloperInfo -> DeveloperInfoScreen(onBack = viewModel::closeSubScreen)
                 SubScreen.MyProfile -> MyProfileScreen(
                     profile = profile,
                     isBusy = isBusy,
@@ -257,6 +371,8 @@ private fun AuthenticatedArenaApp(
                         AdminPanelScreen(
                             adminViewModel = adminViewModel,
                             currentSettings = appSettings,
+                            currentSpin = spinConfig,
+                            currentTutorials = tutorialsConfig,
                             onBack = viewModel::closeSubScreen,
                             onCopyMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                         )
@@ -264,6 +380,13 @@ private fun AuthenticatedArenaApp(
                         LaunchedEffect(Unit) { viewModel.closeSubScreen() }
                     }
                 }
+                is SubScreen.ModeMatches -> ModeMatchesScreen(
+                    mode = screen.mode,
+                    allTournaments = tournaments,
+                    registrations = registrations,
+                    onTournamentClick = { t -> viewModel.openSubScreen(SubScreen.MatchDetail(t)) },
+                    onBack = viewModel::closeSubScreen
+                )
                 is SubScreen.CategoryMatches -> CategoryMatchesScreen(
                     category = screen.category,
                     registrations = registrations,
@@ -295,16 +418,16 @@ private fun AuthenticatedArenaApp(
             )
         }
     } else {
-        // Main 5-Tab Shell with white bottom bar, raised center Topup button, and Support FAB
+        // Main 4-Tab Frosted Shell + Glowing Floating SUPPORT Button
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(DarkShell)
+                .background(MaterialTheme.colorScheme.background)
         ) {
             val useNavRail = maxWidth >= 700.dp
 
             Scaffold(
-                containerColor = DarkShell,
+                containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
                     if (!useNavRail) {
@@ -324,29 +447,26 @@ private fun AuthenticatedArenaApp(
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            if (selectedTab == AppTab.PLAY || selectedTab == AppTab.TOPUP) {
-                                BanglaMasterTopBar(
-                                    walletBalance = profile?.walletBalance ?: 0L,
-                                    unreadCount = unreadCount,
-                                    onWalletClick = { viewModel.openSubScreen(SubScreen.Wallet) },
-                                    onNotificationsClick = { viewModel.setNotificationsVisible(true) },
-                                    onSupportClick = { viewModel.setSupportVisible(true) }
-                                )
-                            }
+                            BanglaMasterTopBar(
+                                walletBalance = profile?.walletBalance ?: 0L,
+                                onToggleTheme = { onSetDarkTheme(!isDark) },
+                                onLeaderboardClick = { viewModel.openSubScreen(SubScreen.Leaderboard) },
+                                onWalletClick = { viewModel.openSubScreen(SubScreen.Wallet) }
+                            )
                             Box(modifier = Modifier.weight(1f)) {
                                 when (selectedTab) {
-                                    AppTab.PLAY -> HomeScreen(
-                                        registrations = registrations,
-                                        marqueeText = appSettings.marqueeText,
-                                        onCategoryClick = { category ->
-                                            viewModel.openSubScreen(SubScreen.CategoryMatches(category))
-                                        },
-                                        onTournamentClick = { tournament ->
-                                            viewModel.openSubScreen(SubScreen.MatchDetail(tournament))
-                                        },
-                                        onOpenTopUp = { viewModel.selectTab(AppTab.TOPUP) },
-                                        onOpenVideoPromo = { viewModel.openSubScreen(SubScreen.VideoPromo) },
-                                        onOpenLeaderboard = { viewModel.openSubScreen(SubScreen.Leaderboard) }
+                                    AppTab.HOME -> HomeScreen(
+                                        modes = gameModes,
+                                        tournaments = tournaments,
+                                        tutorials = tutorialsConfig.items,
+                                        winnersTickerText = appSettings.winnersTickerText,
+                                        spinReady = profile?.lastSpinDate != viewModel.todayKey(),
+                                        spinEnabled = spinConfig.enabled,
+                                        bottomPadding = innerPadding,
+                                        onModeClick = { mode -> viewModel.openSubScreen(SubScreen.ModeMatches(mode)) },
+                                        onDailySpinClick = { viewModel.openSubScreen(SubScreen.DailySpin) },
+                                        onAiHubClick = { viewModel.openSubScreen(SubScreen.AiHub) },
+                                        onTopUpClick = { viewModel.openSubScreen(SubScreen.TopUp) }
                                     )
                                     AppTab.MY_MATCHES -> MyMatchesScreen(
                                         registrations = registrations,
@@ -355,69 +475,49 @@ private fun AuthenticatedArenaApp(
                                         },
                                         onCopyMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                                     )
-                                    AppTab.TOPUP -> TopUpScreen(
-                                        profile = profile,
-                                        topUpOrders = topUpOrders,
-                                        onOrderTopUp = { pkg, uid, method ->
-                                            viewModel.orderTopUp(pkg, uid, method)
-                                        },
-                                        onAddMoneyClick = { viewModel.openSubScreen(SubScreen.AddMoney) }
-                                    )
                                     AppTab.RESULTS -> ResultsScreen(
                                         onEmptyChipTap = { msg -> viewModel.showToast(msg) }
                                     )
                                     AppTab.PROFILE -> ProfileScreen(
                                         profile = profile,
                                         isAdmin = isAdmin,
+                                        referralBonus = appSettings.referralBonus,
+                                        bottomPadding = innerPadding,
+                                        onToggleTheme = onSetDarkTheme,
+                                        onToggleLanguage = onToggleLanguage,
                                         onAdminPanelClick = { viewModel.openSubScreen(SubScreen.AdminPanel) },
                                         onWalletClick = { viewModel.openSubScreen(SubScreen.Wallet) },
+                                        onAddMoneyClick = { viewModel.openSubScreen(SubScreen.AddMoney) },
                                         onWithdrawClick = { viewModel.openSubScreen(SubScreen.Withdraw) },
                                         onHistoryClick = { viewModel.openSubScreen(SubScreen.History) },
-                                        onVideoPromoClick = { viewModel.openSubScreen(SubScreen.VideoPromo) },
                                         onMyProfileClick = { viewModel.openSubScreen(SubScreen.MyProfile) },
+                                        onInviteClick = { viewModel.openSubScreen(SubScreen.InviteFriends) },
+                                        onVideoPromoClick = { viewModel.openSubScreen(SubScreen.VideoPromo) },
+                                        onDailySpinClick = { viewModel.openSubScreen(SubScreen.DailySpin) },
+                                        onAiHubClick = { viewModel.openSubScreen(SubScreen.AiHub) },
+                                        onTopUpClick = { viewModel.openSubScreen(SubScreen.TopUp) },
                                         onLeaderboardClick = { viewModel.openSubScreen(SubScreen.Leaderboard) },
-                                        onRulesClick = { viewModel.setSupportVisible(true) },
+                                        onAchievementsClick = { viewModel.openSubScreen(SubScreen.Achievements) },
+                                        onDeveloperClick = { viewModel.openSubScreen(SubScreen.DeveloperInfo) },
                                         onSignOut = { signOutUser(credentialManager, scope) }
                                     )
                                 }
                             }
                         }
 
-                        // Floating purple/yellow headset Support FAB matching screenshots
+                        // Glowing Floating SUPPORT Button synced to live SupportChatScreen
                         SupportFloatingButton(
-                            onClick = { viewModel.setSupportVisible(true) },
+                            onClick = { viewModel.openSubScreen(SubScreen.SupportChat) },
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(
                                     end = 14.dp,
-                                    bottom = if (useNavRail) 20.dp else innerPadding.calculateBottomPadding() + 26.dp
+                                    bottom = if (useNavRail) 20.dp else innerPadding.calculateBottomPadding() + 18.dp
                                 )
                         )
                     }
                 }
             }
         }
-    }
-
-    if (showBonusPopup && appSettings.popupEnabled && subScreen == SubScreen.None && selectedTab == AppTab.PLAY) {
-        BonusAnnouncementDialog(
-            title = appSettings.popupTitle,
-            bodyText = appSettings.popupBody,
-            onDismiss = viewModel::dismissBonusPopup
-        )
-    }
-
-    if (showNotifications) {
-        NotificationsSheet(
-            notifications = notifications,
-            onDismiss = { viewModel.setNotificationsVisible(false) },
-            onNotificationClick = { notif ->
-                if (notif.unread) viewModel.markNotificationRead(notif.id)
-            }
-        )
-    }
-
-    if (showSupportSheet) {
-        SupportGuideSheet(onDismiss = { viewModel.setSupportVisible(false) })
     }
 }

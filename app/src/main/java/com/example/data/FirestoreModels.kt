@@ -6,6 +6,19 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
+enum class PlayerBadge(val id: String, val label: String, val shortLabel: String, val description: String) {
+    V_BADGE("V_BADGE", "V-Badge Verified", "V", "Official Free Fire style verified star badge"),
+    PRO_BADGE("PRO_BADGE", "Pro Badge", "PRO", "Bangladesh official esports pro tier emblem"),
+    CHAMPION("CHAMPION", "Champion", "CHAMP", "Tournament Booyah champion"),
+    TOP_FRAGGER("TOP_FRAGGER", "Top Fragger", "MVP", "Elite headshot & kill leader"),
+    LEGEND("LEGEND", "Legend", "LGND", "Veteran Bangla Master icon"),
+    CREATOR("CREATOR", "Verified Creator", "YT/TT", "Official content creator partner");
+
+    companion object {
+        fun fromId(id: String): PlayerBadge? = entries.firstOrNull { it.id == id }
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfile(
@@ -26,9 +39,177 @@ data class UserProfile(
     val totalWins: Long = 0L,
     val totalEarnings: Long = 0L,
     val referralCode: String = "",
+    val rulesAccepted: Boolean = false,
+    val signatureText: String = "",
+    val signatureDate: String = "",
+    val badges: List<String> = emptyList(),
+    val referredBy: String = "",
+    val referralCount: Long = 0L,
+    val lastSpinDate: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class GameModeDoc(
+    @DocumentId val docId: String = "",
+    val id: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val accentIndex: Long = 0L,
+    val imageUrl: String = "",
+    val presetKey: String = "br",
+    val sortOrder: Long = 0L,
+    val active: Boolean = true,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TournamentDoc(
+    @DocumentId val docId: String = "",
+    val id: String = "",
+    val title: String = "",
+    val modeId: String = "br_match",
+    val modeTitle: String = "BR Match",
+    val gameName: String = "Free Fire",
+    val matchType: String = "Squad",
+    val mapName: String = "Bermuda",
+    val version: String = "TPP Mobile",
+    val scheduleLabel: String = "Today • 09:00 PM",
+    val entryFee: Long = 20L,
+    val prizePool: Long = 1000L,
+    val perKill: Long = 15L,
+    val totalSlots: Long = 48L,
+    val filledSlots: Long = 0L,
+    val isLive: Boolean = false,
+    val isFeatured: Boolean = false,
+    val status: String = "UPCOMING",
+    val roomId: String = "",
+    val roomPassword: String = "",
+    val bannerUrl: String = "",
+    val presetKey: String = "br",
+    val winnerText: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PublicLeaderboardDoc(
+    @DocumentId val docId: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val ign: String = "",
+    val badges: List<String> = emptyList(),
+    val totalMatches: Long = 0L,
+    val totalKills: Long = 0L,
+    val totalWins: Long = 0L,
+    val totalEarnings: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SupportThread(
+    @DocumentId val docId: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val userBadges: List<String> = emptyList(),
+    val lastMessage: String = "",
+    val lastSenderRole: String = "PLAYER",
+    val unreadByAdmin: Boolean = false,
+    val unreadByPlayer: Boolean = false,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SupportMessage(
+    @DocumentId val id: String = "",
+    val text: String = "",
+    val senderRole: String = "PLAYER",
+    val senderName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SpinSegment(
+    val label: String = "৳5",
+    val amount: Long = 5L,
+    val colorIndex: Long = 0L,
+    val weight: Long = 10L
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SpinConfig(
+    val enabled: Boolean = true,
+    val dailyLimit: Long = 1L,
+    val segments: List<SpinSegment> = defaultSegments(),
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    companion object {
+        fun defaultSegments(): List<SpinSegment> = listOf(
+            SpinSegment("৳0", 0L, 0L, 25L),
+            SpinSegment("৳2", 2L, 1L, 30L),
+            SpinSegment("৳5", 5L, 2L, 20L),
+            SpinSegment("৳10", 10L, 3L, 12L),
+            SpinSegment("৳1", 1L, 4L, 25L),
+            SpinSegment("৳20", 20L, 5L, 6L),
+            SpinSegment("৳0", 0L, 6L, 20L),
+            SpinSegment("৳50", 50L, 7L, 2L)
+        )
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TutorialVideoItem(
+    val id: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val videoUrl: String = "",
+    val thumbnailUrl: String = "",
+    val presetKey: String = "hero"
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TutorialsConfig(
+    val items: List<TutorialVideoItem> = defaultItems(),
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    companion object {
+        fun defaultItems(): List<TutorialVideoItem> = listOf(
+            TutorialVideoItem(
+                id = "tut_withdraw",
+                title = "কিভাবে টাকা উইথড্র করবেন?",
+                subtitle = "Step-by-step bKash & Nagad Payout Guide",
+                videoUrl = "https://www.youtube.com/results?search_query=free+fire+tournament+withdraw+guide",
+                thumbnailUrl = "",
+                presetKey = "hero"
+            ),
+            TutorialVideoItem(
+                id = "tut_join",
+                title = "টুর্নামেন্টে জয়েন ও Room ID নিয়ম",
+                subtitle = "Join BR, Clash Squad & Claim Winnings Fast",
+                videoUrl = "https://www.youtube.com/results?search_query=free+fire+custom+room+join+guide",
+                thumbnailUrl = "",
+                presetKey = "br"
+            ),
+            TutorialVideoItem(
+                id = "tut_promo",
+                title = "ভিডিও বানিয়ে ৳১,০০০ পর্যন্ত আয়!",
+                subtitle = "TikTok / YouTube Video Promotion Offer",
+                videoUrl = "https://www.youtube.com/results?search_query=free+fire+tiktok+edit+tutorial",
+                thumbnailUrl = "",
+                presetKey = "trophy"
+            )
+        )
+    }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -65,6 +246,7 @@ data class WalletTransaction(
     val accountNumber: String = "",
     val trxId: String = "",
     val invoiceId: String = "",
+    val verifyMode: String = "MANUAL",
     val status: String = "PENDING",
     val note: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -129,7 +311,9 @@ enum class TransactionType(val label: String) {
     ENTRY_FEE("Match Entry"),
     WINNING("Winning"),
     TOP_UP("Diamond Top-Up"),
-    BONUS("Bonus");
+    BONUS("Bonus"),
+    SPIN("Daily Spin"),
+    REFERRAL("Referral Bonus");
 
     companion object {
         fun fromRaw(raw: String): TransactionType =
@@ -164,11 +348,17 @@ object AdminConfig {
 @IgnoreExtraProperties
 data class AppSettings(
     val sendMoneyNumber: String = TournamentCatalog.SAMPLE_SEND_MONEY_NUMBER,
-    val marqueeText: String = "কম দামে ডায়মন্ড টপ আপ করতে নিচে Top Up বাটনে ক্লিক করুন।   •   ডিপোজিট বোনাস অফার চলছে — আজই অ্যাড মানি করুন!",
+    val bkashNumber: String = TournamentCatalog.SAMPLE_SEND_MONEY_NUMBER,
+    val nagadNumber: String = TournamentCatalog.SAMPLE_SEND_MONEY_NUMBER,
+    val rocketNumber: String = TournamentCatalog.SAMPLE_SEND_MONEY_NUMBER,
+    val marqueeText: String = "Booyah by BM_RAFI_YT  •  ৳1,500 Winner: PRO_TANVIR  •  RX. APURBO. 69  •  Daily Free Spin LIVE!",
+    val winnersTickerText: String = "Booyah by IFN-SAMIR7, RX. APURBO. 69, BM_NAHID_X, PRO_TANVIR",
     val popupTitle: String = "Bangla Master Notice",
     val popupBody: String = "Deposit 299 Tk = 50 Tk Extra Bonus\nDeposit 499 Tk = 100 Tk Extra Bonus\nDeposit 999 Tk = 250 Tk Extra Bonus",
     val popupEnabled: Boolean = true,
     val minWithdraw: Long = 100L,
+    val autoDepositEnabled: Boolean = true,
+    val gatewayApiUrl: String = "",
+    val referralBonus: Long = 5L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
-
