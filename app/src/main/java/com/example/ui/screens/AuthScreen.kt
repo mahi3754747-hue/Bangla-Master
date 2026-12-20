@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +35,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +64,8 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.attemptAutoSignIn
+import com.example.auth.checkPendingGoogleAuthResult
+import com.example.auth.onGoogleBrowserSignInClicked
 import com.example.auth.onGoogleSignInClicked
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandGold
@@ -89,6 +93,10 @@ fun AuthScreen(
     )
 
     LaunchedEffect(Unit) {
+        checkPendingGoogleAuthResult(
+            onAuthSuccess = onAuthSuccess,
+            onAuthError = { msg -> errorMessage = msg }
+        )
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
@@ -338,6 +346,41 @@ fun AuthScreen(
                                 color = Color.White
                             )
                         }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            if (isLoading) return@OutlinedButton
+                            errorMessage = null
+                            isLoading = true
+                            onGoogleBrowserSignInClicked(
+                                context = context,
+                                onAuthSuccess = {
+                                    isLoading = false
+                                    onAuthSuccess()
+                                },
+                                onAuthError = { msg ->
+                                    isLoading = false
+                                    errorMessage = msg
+                                }
+                            )
+                        },
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, BrandBlue.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("google_browser_sign_in_button")
+                    ) {
+                        Text(
+                            text = "Browser দিয়ে Google Login (যদি সমস্যা হয়)",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandBlue
+                        )
                     }
 
                     Spacer(Modifier.height(10.dp))

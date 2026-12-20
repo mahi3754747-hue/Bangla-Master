@@ -65,6 +65,13 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             try {
                 val dbId = getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(dbId)
+                val isAuthorizedAdmin = AdminConfig.isOwnerEmail(email) || (
+                    email.isNotBlank() &&
+                        db.collection("adminRoles").document(email).get().await()
+                            .let { it.exists() && it.getBoolean("active") == true }
+                    )
+                if (!isAuthorizedAdmin) return@launch
+
                 val ref = db.collection("paymentSmsInbox").document(parsed.trxId)
                 val snap = ref.get().await()
                 if (!snap.exists()) {

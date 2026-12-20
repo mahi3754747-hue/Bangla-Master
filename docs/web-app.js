@@ -193,7 +193,7 @@ function renderHome() {
     <div class="dual-banner">
       <a class="tile-btn tile-apk" href="${APK_URL}">
         <span>📲 Download APK</span>
-        <small>Mobile App • v1.4</small>
+        <small>Mobile App • v1.5</small>
       </a>
       <button type="button" class="tile-btn tile-spin" id="openSpinBtn">
         <span>🎡 Daily Free Spin</span>

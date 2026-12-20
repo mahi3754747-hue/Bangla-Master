@@ -645,15 +645,17 @@ class AdminRepository(private val db: FirebaseFirestore) {
 
     suspend fun saveAppSettings(settings: AppSettings): Result<Unit> = runCatching {
         requireAdmin()
+        val cleanBkash = settings.bkashNumber.trim().take(25)
+        val cleanSend = settings.sendMoneyNumber.trim().ifBlank { cleanBkash }.ifBlank { TournamentCatalog.SAMPLE_SEND_MONEY_NUMBER }.take(25)
         val payload = mapOf(
-            "sendMoneyNumber" to settings.sendMoneyNumber.trim().take(25),
-            "bkashNumber" to settings.bkashNumber.trim().take(25),
-            "nagadNumber" to settings.nagadNumber.trim().take(25),
-            "rocketNumber" to settings.rocketNumber.trim().take(25),
-            "marqueeText" to settings.marqueeText.trim().take(300),
+            "sendMoneyNumber" to cleanSend,
+            "bkashNumber" to cleanBkash.ifBlank { cleanSend },
+            "nagadNumber" to settings.nagadNumber.trim().ifBlank { cleanSend }.take(25),
+            "rocketNumber" to settings.rocketNumber.trim().ifBlank { cleanSend }.take(25),
+            "marqueeText" to settings.marqueeText.trim().ifBlank { "Welcome to Bangla Master!" }.take(300),
             "winnersTickerText" to settings.winnersTickerText.trim().take(400),
-            "popupTitle" to settings.popupTitle.trim().take(80),
-            "popupBody" to settings.popupBody.trim().take(600),
+            "popupTitle" to settings.popupTitle.trim().ifBlank { "Bangla Master Notice" }.take(80),
+            "popupBody" to settings.popupBody.trim().ifBlank { "Stay tuned for daily Free Fire tournaments." }.take(600),
             "popupEnabled" to settings.popupEnabled,
             "minWithdraw" to settings.minWithdraw.coerceIn(10L, 10000L),
             "autoDepositEnabled" to settings.autoDepositEnabled,

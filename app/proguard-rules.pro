@@ -36,5 +36,15 @@
 -dontwarn java.lang.instrument.**
 -dontwarn javax.annotation.**
 
-# Preserve NotificationListenerService entry point
+# Preserve NotificationListenerService and auth helpers
 -keep class com.example.service.** { *; }
+-keep class com.example.auth.** { *; }
+
+# Preserve Ktor & kotlinx.serialization used internally by Firebase AI Logic under R8
+-keep class io.ktor.** { *; }
+-dontwarn io.ktor.**
+-keep class kotlinx.serialization.** { *; }
+-dontwarn kotlinx.serialization.**
+-dontwarn org.slf4j.**
+-dontwarn java.lang.management.**
+

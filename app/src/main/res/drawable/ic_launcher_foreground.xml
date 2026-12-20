@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/bangla_master_icon_1797635256879"
+        android:drawable="@drawable/bm_launcher_art"
         android:gravity="center" />
 </layer-list>

@@ -114,8 +114,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: Bangla Master APK v1.4
-          body: Bangla Master v1.4 (ফাস্ট ইনস্টল ফুল-ফিচারড APK — bKash/Nagad/Rocket লোগো, SMS TrxID অটো ভেরিফাই, আলাদা অ্যাডমিন পেমেন্ট নম্বর, এবং Owner-Only Admin Mode)।
+          name: Bangla Master APK v1.5
+          body: Bangla Master v1.5 (অফিশিয়াল BM লোগো আইকন + সব APK-তে Google Login ও Browser Login ফিক্স + bKash/Nagad/Rocket লোগো + SMS TrxID অটো ভেরিফাই)।
           files: Bangla-Master.apk
           make_latest: true
         env:

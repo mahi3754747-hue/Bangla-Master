@@ -25,6 +25,7 @@ import com.example.data.VideoPromoSubmission
 import com.example.data.WalletTransaction
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -90,9 +92,15 @@ class BanglaMasterViewModel(
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events = _events.asSharedFlow()
 
-    val profileState: StateFlow<UiState<UserProfile?>> = repository.observeProfile(currentUserId)
-        .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
-        .catch { error -> handleStreamError(error, "profile") { emit(it) } }
+    private val _refreshTick = MutableStateFlow(0)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val profileState: StateFlow<UiState<UserProfile?>> = _refreshTick
+        .flatMapLatest {
+            repository.observeProfile(currentUserId)
+                .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
+                .catch { error -> handleStreamError(error, "profile") { emit(it) } }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     fun observeIsDelegatedAdmin(email: String?) = repository.observeIsDelegatedAdmin(email)
@@ -159,6 +167,15 @@ class BanglaMasterViewModel(
         viewModelScope.launch {
             repository.ensureProfileInitialized().onFailure { err ->
                 _events.tryEmit(err.localizedMessage ?: "Failed to initialize profile")
+            }
+        }
+    }
+
+    fun retrySync() {
+        _refreshTick.value += 1
+        viewModelScope.launch {
+            repository.ensureProfileInitialized().onFailure { err ->
+                _events.tryEmit(err.localizedMessage ?: "ডাটাবেজের সাথে সংযোগ করা যায়নি।")
             }
         }
     }
