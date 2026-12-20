@@ -255,7 +255,10 @@ private fun AuthenticatedArenaApp(
     val publicLeaderboard by viewModel.publicLeaderboard.collectAsStateWithLifecycle()
     val supportMessages by viewModel.supportMessages.collectAsStateWithLifecycle()
 
-    val isAdmin = remember(currentUserEmail) { AdminConfig.isAdminEmail(currentUserEmail) }
+    val isOwner = remember(currentUserEmail) { AdminConfig.isOwnerEmail(currentUserEmail) }
+    val isAdmin by remember(viewModel, currentUserEmail) {
+        viewModel.observeIsDelegatedAdmin(currentUserEmail)
+    }.collectAsStateWithLifecycle(initialValue = isOwner)
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel) {
@@ -306,6 +309,9 @@ private fun AuthenticatedArenaApp(
                 SubScreen.AddMoney -> AddMoneyScreen(
                     profile = profile,
                     sendMoneyNumber = appSettings.sendMoneyNumber,
+                    bkashNumber = appSettings.bkashNumber,
+                    nagadNumber = appSettings.nagadNumber,
+                    rocketNumber = appSettings.rocketNumber,
                     isBusy = isBusy,
                     onBack = { viewModel.openSubScreen(SubScreen.Wallet) },
                     onHelpClick = { viewModel.openSubScreen(SubScreen.SupportChat) },
@@ -413,6 +419,7 @@ private fun AuthenticatedArenaApp(
                         }
                         AdminPanelScreen(
                             adminViewModel = adminViewModel,
+                            isOwner = isOwner,
                             currentSettings = appSettings,
                             currentSpin = spinConfig,
                             currentTutorials = tutorialsConfig,

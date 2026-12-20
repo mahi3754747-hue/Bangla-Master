@@ -21,10 +21,21 @@ class AdminRepository(private val db: FirebaseFirestore) {
 
     private val auth = Firebase.auth
 
-    private fun requireAdmin(): String {
+    private suspend fun requireAdmin(): String {
         val user = auth.currentUser ?: throw IllegalStateException("Please sign in first.")
-        if (!AdminConfig.isAdminEmail(user.email)) {
-            throw SecurityException("Admin access denied.")
+        val email = AdminConfig.normalizeEmail(user.email)
+        if (AdminConfig.isOwnerEmail(email)) return user.uid
+        if (email.isNotBlank()) {
+            val snap = db.collection("adminRoles").document(email).get().await()
+            if (snap.exists() && snap.getBoolean("active") == true) return user.uid
+        }
+        throw SecurityException("Admin access denied.")
+    }
+
+    private fun requireOwner(): String {
+        val user = auth.currentUser ?: throw IllegalStateException("Please sign in first.")
+        if (!AdminConfig.isOwnerEmail(user.email)) {
+            throw SecurityException("Only the Main Owner can manage Admin Mode.")
         }
         return user.uid
     }
@@ -651,5 +662,93 @@ class AdminRepository(private val db: FirebaseFirestore) {
             "updatedAt" to FieldValue.serverTimestamp()
         )
         db.collection("appConfig").document("settings").set(payload).await()
+    }
+
+    // --- Owner-only Admin Mode (delegate / revoke Admin Panel access) ---
+    fun observeAdminRoles(): Flow<List<AdminRoleDoc>> = flow {
+        emitAll(
+            db.collection("adminRoles")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(AdminRoleDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.active }
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
+    suspend fun grantAdminRole(email: String, displayName: String): Result<Unit> = runCatching {
+        requireOwner()
+        val norm = AdminConfig.normalizeEmail(email)
+        require(norm.contains("@") && norm.contains(".")) { "সঠিক Gmail/Email লিখুন।" }
+        require(!AdminConfig.isOwnerEmail(norm)) { "আপনি ইতিমধ্যেই মেইন ওনার!" }
+        val ownerEmail = AdminConfig.normalizeEmail(auth.currentUser?.email)
+        db.collection("adminRoles").document(norm).set(
+            mapOf(
+                "email" to norm,
+                "displayName" to displayName.trim().ifBlank { norm.substringBefore("@") }.take(60),
+                "active" to true,
+                "grantedBy" to ownerEmail,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    suspend fun revokeAdminRole(email: String): Result<Unit> = runCatching {
+        requireOwner()
+        val norm = AdminConfig.normalizeEmail(email)
+        require(!AdminConfig.isOwnerEmail(norm)) { "মেইন ওনারকে রিমুভ করা যাবে না।" }
+        db.collection("adminRoles").document(norm).delete().await()
+    }
+
+    // --- Payment SMS Inbox (exact TrxID auto-verification pool) ---
+    fun observePaymentSmsInbox(): Flow<List<PaymentSmsRecord>> = flow {
+        emitAll(
+            db.collection("paymentSmsInbox")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(100L)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PaymentSmsRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
+    suspend fun uploadPaymentSmsRaw(rawSms: String): Result<ParsedPaymentSms> = runCatching {
+        requireAdmin()
+        val parsed = PaymentSmsParser.parse(rawSms)
+            ?: throw IllegalArgumentException("মেসেজ থেকে bKash/Nagad/Rocket TrxID বা টাকা পাওয়া যায়নি।")
+        uploadParsedPaymentSms(parsed).getOrThrow()
+        parsed
+    }
+
+    suspend fun uploadParsedPaymentSms(parsed: ParsedPaymentSms): Result<Unit> = runCatching {
+        requireAdmin()
+        val adminEmail = AdminConfig.normalizeEmail(auth.currentUser?.email)
+        val safeTrx = parsed.trxId.trim().uppercase()
+        require(safeTrx.length in 6..20 && Regex("^[A-Z0-9_-]+$").matches(safeTrx)) { "সঠিক TrxID দিন।" }
+        val ref = db.collection("paymentSmsInbox").document(safeTrx)
+        val existing = ref.get().await()
+        require(!existing.exists()) { "এই TrxID ($safeTrx) আগেই আপলোড করা হয়েছে!" }
+        ref.set(
+            mapOf(
+                "trxId" to safeTrx,
+                "method" to parsed.method,
+                "amount" to parsed.amount.coerceIn(1L, 500_000L),
+                "senderNumber" to parsed.senderNumber.take(25),
+                "rawMessage" to parsed.rawMessage.take(400),
+                "claimed" to false,
+                "claimedByUid" to "",
+                "uploadedByEmail" to adminEmail,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    suspend fun deletePaymentSms(trxId: String): Result<Unit> = runCatching {
+        requireAdmin()
+        db.collection("paymentSmsInbox").document(trxId).delete().await()
     }
 }

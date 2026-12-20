@@ -93,6 +93,9 @@ private data class PaymentMethodSpec(
 fun AddMoneyScreen(
     profile: UserProfile?,
     sendMoneyNumber: String,
+    bkashNumber: String = sendMoneyNumber,
+    nagadNumber: String = sendMoneyNumber,
+    rocketNumber: String = sendMoneyNumber,
     isBusy: Boolean,
     onBack: () -> Unit,
     onHelpClick: () -> Unit,
@@ -122,6 +125,12 @@ fun AddMoneyScreen(
 
     val parsedAmount = amountInput.toIntOrNull() ?: 0
     val selectedSpec = methods.firstOrNull { it.id == selectedMethod } ?: methods.first()
+    val activeSendNumber = when (selectedMethod) {
+        "bKash" -> bkashNumber.ifBlank { sendMoneyNumber }
+        "Nagad" -> nagadNumber.ifBlank { sendMoneyNumber }
+        "Rocket" -> rocketNumber.ifBlank { sendMoneyNumber }
+        else -> sendMoneyNumber
+    }
 
     Column(
         modifier = Modifier
@@ -466,7 +475,7 @@ fun AddMoneyScreen(
                                 Icon(Icons.Filled.Info, contentDescription = null, tint = EmeraldAction, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "নিরাপদ ম্যানুয়াল ভেরিফিকেশন — Send Money করার পর Transaction ID জমা দিলে অ্যাডমিন যাচাই করে ব্যালেন্স যোগ করবে।",
+                                    text = "অটো SMS ভেরিফিকেশন — Send Money করার পর সঠিক Transaction ID জমা দিলে অ্যাডমিনের মেসেজের সাথে মিলে গেলে সাথে সাথে ব্যালেন্স যোগ হবে।",
                                     color = Color(0xFF1B5E20),
                                     fontSize = 12.sp
                                 )
@@ -619,14 +628,14 @@ fun AddMoneyScreen(
                                 Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, tint = SunsetOrange)
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    val label = if (sendMoneyNumber == TournamentCatalog.SAMPLE_SEND_MONEY_NUMBER) {
-                                        "সেন্ড মানি নম্বর (Sample for Testing)"
+                                    val label = if (activeSendNumber == TournamentCatalog.SAMPLE_SEND_MONEY_NUMBER) {
+                                        "${selectedSpec.title} সেন্ড মানি নম্বর (Sample)"
                                     } else {
-                                        "সেন্ড মানি নম্বর (Send Money)"
+                                        "${selectedSpec.title} সেন্ড মানি নম্বর (Send Money)"
                                     }
                                     Text(label, color = LightTextSecondary, fontSize = 11.sp)
                                     Text(
-                                        text = sendMoneyNumber,
+                                        text = activeSendNumber,
                                         color = LightTextPrimary,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 18.sp
@@ -634,8 +643,8 @@ fun AddMoneyScreen(
                                 }
                                 Button(
                                     onClick = {
-                                        clipboard.setText(AnnotatedString(sendMoneyNumber))
-                                        onCopyMessage("Send Money নম্বর কপি হয়েছে!")
+                                        clipboard.setText(AnnotatedString(activeSendNumber))
+                                        onCopyMessage("${selectedSpec.title} নম্বর কপি হয়েছে!")
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = SunsetOrange, contentColor = Color.White),
                                     shape = RoundedCornerShape(10.dp),

@@ -95,6 +95,8 @@ class BanglaMasterViewModel(
         .catch { error -> handleStreamError(error, "profile") { emit(it) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
+    fun observeIsDelegatedAdmin(email: String?) = repository.observeIsDelegatedAdmin(email)
+
     val registrationsState: StateFlow<UiState<List<MatchRegistration>>> =
         repository.observeRegistrations(currentUserId)
             .map<List<MatchRegistration>, UiState<List<MatchRegistration>>> { UiState.Success(it) }

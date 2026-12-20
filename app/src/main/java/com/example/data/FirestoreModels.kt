@@ -338,10 +338,43 @@ sealed interface UiState<out T> {
     data class Error(val message: String) : UiState<Nothing>
 }
 
+@Keep
+@IgnoreExtraProperties
+data class AdminRoleDoc(
+    @DocumentId val docId: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val active: Boolean = true,
+    val grantedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PaymentSmsRecord(
+    @DocumentId val docId: String = "",
+    val trxId: String = "",
+    val method: String = "bKash",
+    val amount: Long = 0L,
+    val senderNumber: String = "",
+    val rawMessage: String = "",
+    val claimed: Boolean = false,
+    val claimedByUid: String = "",
+    val uploadedByEmail: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
 object AdminConfig {
-    val ADMIN_EMAILS = setOf("mahi3754747@gmail.com")
-    fun isAdminEmail(email: String?): Boolean =
-        !email.isNullOrBlank() && email.trim().lowercase() in ADMIN_EMAILS
+    val OWNER_EMAILS = setOf("mahi3754747@gmail.com")
+    val ADMIN_EMAILS = OWNER_EMAILS
+
+    fun normalizeEmail(email: String?): String = email?.trim()?.lowercase().orEmpty()
+
+    fun isOwnerEmail(email: String?): Boolean =
+        normalizeEmail(email) in OWNER_EMAILS
+
+    fun isAdminEmail(email: String?): Boolean = isOwnerEmail(email)
 }
 
 @Keep

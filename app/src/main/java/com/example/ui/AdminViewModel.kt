@@ -4,9 +4,12 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AdminRepository
+import com.example.data.AdminRoleDoc
 import com.example.data.AppSettings
 import com.example.data.GameModeDoc
 import com.example.data.MatchRegistration
+import com.example.data.ParsedPaymentSms
+import com.example.data.PaymentSmsRecord
 import com.example.data.SpinConfig
 import com.example.data.SupportMessage
 import com.example.data.SupportThread
@@ -67,6 +70,14 @@ class AdminViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val tournaments: StateFlow<List<TournamentDoc>> = adminRepo.observeAllTournaments()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val adminRoles: StateFlow<List<AdminRoleDoc>> = adminRepo.observeAdminRoles()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val paymentSmsInbox: StateFlow<List<PaymentSmsRecord>> = adminRepo.observePaymentSmsInbox()
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -159,6 +170,46 @@ class AdminViewModel(
 
     fun saveSettings(settings: AppSettings) = runAction("অ্যাপ সেটিংস ও অটো ডিপোজিট সেভ হয়েছে!") {
         adminRepo.saveAppSettings(settings)
+    }
+
+    fun grantAdminRole(email: String, displayName: String) =
+        runAction("$email-কে অ্যাডমিন প্যানেল দেওয়া হয়েছে!") {
+            adminRepo.grantAdminRole(email, displayName)
+        }
+
+    fun revokeAdminRole(email: String) =
+        runAction("$email-এর অ্যাডমিন অ্যাক্সেস রিমুভ করা হয়েছে।") {
+            adminRepo.revokeAdminRole(email)
+        }
+
+    fun uploadPaymentSmsRaw(rawSms: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = adminRepo.uploadPaymentSmsRaw(rawSms)
+            _isBusy.value = false
+            res.onSuccess { p ->
+                _events.tryEmit("আপলোড সফল: ${p.method} ৳${p.amount} (${p.trxId})")
+            }.onFailure { err ->
+                _events.tryEmit(err.localizedMessage ?: "SMS পার্স করতে পারেনি")
+            }
+        }
+    }
+
+    fun uploadManualPaymentSms(trxId: String, method: String, amount: Long, sender: String) =
+        runAction("TrxID ${trxId.uppercase()} (৳$amount) আপলোড হয়েছে!") {
+            adminRepo.uploadParsedPaymentSms(
+                ParsedPaymentSms(
+                    trxId = trxId.trim().uppercase(),
+                    method = method,
+                    amount = amount,
+                    senderNumber = sender.trim(),
+                    rawMessage = "Manual Admin Entry: $method ৳$amount $trxId"
+                )
+            )
+        }
+
+    fun deletePaymentSms(trxId: String) = runAction("TrxID $trxId ডিলিট করা হয়েছে।") {
+        adminRepo.deletePaymentSms(trxId)
     }
 
     private fun runAction(successMsg: String, block: suspend () -> Result<Unit>) {

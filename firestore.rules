@@ -16,12 +16,23 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isAdmin() {
+    function isOwnerAdmin() {
       return isSignedIn() &&
         'email_verified' in request.auth.token &&
         request.auth.token.email_verified == true &&
         'email' in request.auth.token &&
         request.auth.token.email in ['mahi3754747@gmail.com'];
+    }
+
+    function isAdmin() {
+      return isOwnerAdmin() || (
+        isSignedIn() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true &&
+        'email' in request.auth.token &&
+        exists(/databases/$(database)/documents/adminRoles/$(request.auth.token.email.lower())) &&
+        get(/databases/$(database)/documents/adminRoles/$(request.auth.token.email.lower())).data.active == true
+      );
     }
 
     function isValidId(id) {
@@ -94,7 +105,7 @@ service cloud.firestore {
         (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 40)) &&
         (!('trxId' in data) || (data.trxId is string && data.trxId.size() <= 60)) &&
         (!('invoiceId' in data) || (data.invoiceId is string && data.invoiceId.size() <= 60)) &&
-        (!('verifyMode' in data) || data.verifyMode in ['AUTO', 'MANUAL']) &&
+        (!('verifyMode' in data) || data.verifyMode in ['AUTO', 'AUTO_SMS', 'MANUAL']) &&
         data.status in ['COMPLETED', 'PENDING', 'REJECTED'] &&
         data.note is string && data.note.size() <= 200;
     }
@@ -253,6 +264,42 @@ service cloud.firestore {
           isValidTimestamp(incoming().createdAt);
         allow update, delete: if false;
       }
+    }
+
+    // --- /adminRoles/{emailDoc} (Owner-only Admin Panel delegation) ---
+    match /adminRoles/{emailDoc} {
+      allow get: if isOwnerAdmin() ||
+        (isSignedIn() && 'email' in request.auth.token && request.auth.token.email.lower() == emailDoc);
+      allow list: if isOwnerAdmin();
+      allow create, update: if isOwnerAdmin() &&
+        incoming().email is string && incoming().email.size() >= 5 && incoming().email.size() <= 120 &&
+        incoming().active is bool &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isOwnerAdmin();
+    }
+
+    // --- /paymentSmsInbox/{trxId} (Admin-uploaded bKash/Nagad/Rocket SMS for exact TrxID auto-verification) ---
+    match /paymentSmsInbox/{trxId} {
+      allow get: if isSignedIn() && isValidId(trxId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(trxId) &&
+        incoming().trxId == trxId &&
+        incoming().method in ['bKash', 'Nagad', 'Rocket', 'Upay'] &&
+        incoming().amount is int && incoming().amount >= 1 && incoming().amount <= 500000 &&
+        incoming().claimed is bool &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        isValidId(trxId) &&
+        existing().claimed == false &&
+        incoming().claimed == true &&
+        incoming().claimedByUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimedByUid', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt)
+      );
+      allow delete: if isAdmin();
     }
 
     // --- CollectionGroup read access for verified Admin Panel queues ---

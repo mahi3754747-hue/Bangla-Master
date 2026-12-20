@@ -65,6 +65,7 @@ import com.example.ui.theme.DisplayFontFamily
 @Composable
 fun AdminPanelScreen(
     adminViewModel: AdminViewModel,
+    isOwner: Boolean,
     currentSettings: AppSettings,
     currentSpin: SpinConfig,
     currentTutorials: TutorialsConfig,
@@ -81,19 +82,26 @@ fun AdminPanelScreen(
     val modes by adminViewModel.gameModes.collectAsStateWithLifecycle()
     val tournaments by adminViewModel.tournaments.collectAsStateWithLifecycle()
     val supportThreads by adminViewModel.supportThreads.collectAsStateWithLifecycle()
+    val adminRoles by adminViewModel.adminRoles.collectAsStateWithLifecycle()
+    val paymentSmsInbox by adminViewModel.paymentSmsInbox.collectAsStateWithLifecycle()
 
-    val tabs = listOf(
-        "Settings & Auto",
-        "Modes",
-        "Matches",
-        "Deposits",
-        "Withdraws",
-        "Badges & Prize",
-        "Spin Wheel",
-        "Tutorials",
-        "Support (${supportThreads.count { it.unreadByAdmin }})"
-    )
+    val tabs = remember(supportThreads, isOwner, paymentSmsInbox) {
+        buildList {
+            add("Settings & Auto")
+            add("SMS Auto (${paymentSmsInbox.count { !it.claimed }})")
+            add("Modes")
+            add("Matches")
+            add("Deposits")
+            add("Withdraws")
+            add("Badges & Prize")
+            add("Spin Wheel")
+            add("Tutorials")
+            add("Support (${supportThreads.count { it.unreadByAdmin }})")
+            if (isOwner) add("Admin Mode")
+        }
+    }
     var selectedTab by remember { mutableIntStateOf(0) }
+    val safeSelectedTab = selectedTab.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
 
     Column(
         modifier = Modifier
@@ -108,13 +116,13 @@ fun AdminPanelScreen(
         }
 
         ScrollableTabRow(
-            selectedTabIndex = selectedTab,
+            selectedTabIndex = safeSelectedTab,
             containerColor = MaterialTheme.colorScheme.surface,
             edgePadding = 10.dp
         ) {
             tabs.forEachIndexed { idx, label ->
                 Tab(
-                    selected = selectedTab == idx,
+                    selected = safeSelectedTab == idx,
                     onClick = { selectedTab = idx },
                     text = { Text(label, fontWeight = FontWeight.Bold, fontSize = 12.5.sp) }
                 )
@@ -122,7 +130,7 @@ fun AdminPanelScreen(
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            when (selectedTab) {
+            when (safeSelectedTab) {
                 0 -> AdminOverviewAndSettingsTab(
                     usersCount = users.size,
                     pendingDeposits = transactions.count { it.type == "DEPOSIT" && it.status == "PENDING" },
@@ -131,46 +139,60 @@ fun AdminPanelScreen(
                     currentSettings = currentSettings,
                     onSaveSettings = adminViewModel::saveSettings
                 )
-                1 -> AdminModesTab(
+                1 -> AdminSmsAutoVerifyTab(
+                    records = paymentSmsInbox,
+                    onUploadRawSms = adminViewModel::uploadPaymentSmsRaw,
+                    onUploadManual = adminViewModel::uploadManualPaymentSms,
+                    onDelete = adminViewModel::deletePaymentSms
+                )
+                2 -> AdminModesTab(
                     modes = modes,
                     onSave = adminViewModel::saveGameMode,
                     onDelete = adminViewModel::deleteGameMode
                 )
-                2 -> AdminMatchesCrudTab(
+                3 -> AdminMatchesCrudTab(
                     modes = modes,
                     tournaments = tournaments,
                     onSave = adminViewModel::saveTournament,
                     onDelete = adminViewModel::deleteTournament
                 )
-                3 -> AdminTxQueueTab(
+                4 -> AdminTxQueueTab(
                     items = transactions.filter { it.type == "DEPOSIT" },
                     isDeposit = true,
                     onApprove = adminViewModel::approveDeposit,
                     onReject = adminViewModel::rejectDeposit
                 )
-                4 -> AdminTxQueueTab(
+                5 -> AdminTxQueueTab(
                     items = transactions.filter { it.type == "WITHDRAW" },
                     isDeposit = false,
                     onApprove = adminViewModel::completeWithdraw,
                     onReject = adminViewModel::rejectWithdraw
                 )
-                5 -> AdminBadgesAndPrizesTab(
+                6 -> AdminBadgesAndPrizesTab(
                     users = users,
                     onAssignBadges = adminViewModel::assignPlayerBadges,
                     onAwardPrize = adminViewModel::awardWinningPrize
                 )
-                6 -> AdminSpinControlTab(
+                7 -> AdminSpinControlTab(
                     currentSpin = currentSpin,
                     onSave = adminViewModel::saveSpinConfig
                 )
-                7 -> AdminTutorialsTab(
+                8 -> AdminTutorialsTab(
                     currentTutorials = currentTutorials,
                     onSave = adminViewModel::saveTutorialsConfig
                 )
-                8 -> AdminSupportInboxTab(
+                9 -> AdminSupportInboxTab(
                     adminViewModel = adminViewModel,
                     threads = supportThreads
                 )
+                10 -> if (isOwner) {
+                    AdminRoleModeTab(
+                        adminRoles = adminRoles,
+                        users = users,
+                        onGrantAdmin = adminViewModel::grantAdminRole,
+                        onRevokeAdmin = adminViewModel::revokeAdminRole
+                    )
+                }
             }
         }
     }
@@ -187,7 +209,15 @@ private fun AdminOverviewAndSettingsTab(
 ) {
     var autoDeposit by remember(currentSettings) { mutableStateOf(currentSettings.autoDepositEnabled) }
     var gatewayUrl by remember(currentSettings) { mutableStateOf(currentSettings.gatewayApiUrl) }
-    var sendNumber by remember(currentSettings) { mutableStateOf(currentSettings.sendMoneyNumber) }
+    var bkashNumber by remember(currentSettings) {
+        mutableStateOf(currentSettings.bkashNumber.ifBlank { currentSettings.sendMoneyNumber })
+    }
+    var nagadNumber by remember(currentSettings) {
+        mutableStateOf(currentSettings.nagadNumber.ifBlank { currentSettings.sendMoneyNumber })
+    }
+    var rocketNumber by remember(currentSettings) {
+        mutableStateOf(currentSettings.rocketNumber.ifBlank { currentSettings.sendMoneyNumber })
+    }
     var minWithdraw by remember(currentSettings) { mutableStateOf(currentSettings.minWithdraw.toString()) }
     var winnersTicker by remember(currentSettings) { mutableStateOf(currentSettings.winnersTickerText) }
     var refBonus by remember(currentSettings) { mutableStateOf(currentSettings.referralBonus.toString()) }
@@ -235,9 +265,26 @@ private fun AdminOverviewAndSettingsTab(
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                        value = sendNumber,
-                        onValueChange = { sendNumber = it },
-                        label = { Text("bKash / Nagad / Rocket Number") },
+                        value = bkashNumber,
+                        onValueChange = { bkashNumber = it },
+                        label = { Text("bKash Send Money Number") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = nagadNumber,
+                        onValueChange = { nagadNumber = it },
+                        label = { Text("Nagad Send Money Number") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = rocketNumber,
+                        onValueChange = { rocketNumber = it },
+                        label = { Text("Rocket Send Money Number") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -268,14 +315,17 @@ private fun AdminOverviewAndSettingsTab(
                     )
                     Button(
                         onClick = {
+                            val bkash = bkashNumber.trim()
+                            val nagad = nagadNumber.trim()
+                            val rocket = rocketNumber.trim()
                             onSaveSettings(
                                 currentSettings.copy(
                                     autoDepositEnabled = autoDeposit,
                                     gatewayApiUrl = gatewayUrl.trim(),
-                                    sendMoneyNumber = sendNumber.trim(),
-                                    bkashNumber = sendNumber.trim(),
-                                    nagadNumber = sendNumber.trim(),
-                                    rocketNumber = sendNumber.trim(),
+                                    sendMoneyNumber = bkash.ifBlank { nagad }.ifBlank { rocket },
+                                    bkashNumber = bkash,
+                                    nagadNumber = nagad,
+                                    rocketNumber = rocket,
                                     minWithdraw = minWithdraw.toLongOrNull() ?: 100L,
                                     referralBonus = refBonus.toLongOrNull() ?: 5L,
                                     winnersTickerText = winnersTicker.trim()

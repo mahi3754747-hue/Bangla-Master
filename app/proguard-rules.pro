@@ -35,3 +35,6 @@
 -keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
 -dontwarn java.lang.instrument.**
 -dontwarn javax.annotation.**
+
+# Preserve NotificationListenerService entry point
+-keep class com.example.service.** { *; }

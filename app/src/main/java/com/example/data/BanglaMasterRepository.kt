@@ -210,6 +210,24 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    fun observeIsDelegatedAdmin(email: String?): Flow<Boolean> = flow {
+        val norm = AdminConfig.normalizeEmail(email)
+        if (norm.isBlank()) {
+            emit(false)
+            return@flow
+        }
+        if (AdminConfig.isOwnerEmail(norm)) {
+            emit(true)
+            return@flow
+        }
+        emitAll(
+            db.collection("adminRoles").document(norm)
+                .snapshots()
+                .map { snap -> snap.exists() && snap.getBoolean("active") == true }
+                .catch { emit(false) }
+        )
+    }
+
     private fun logAndRethrow(error: Throwable, op: OperationType, path: String, uid: String): Nothing {
         val firestoreError = generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()
@@ -674,10 +692,13 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
     }
 
     /**
-     * Hybrid Auto Deposit:
-     * When Admin enables Auto-Verify and the TrxID matches a valid 8–16 alphanumeric gateway format,
-     * the credit applies automatically with verifyMode="AUTO" (while Admin can always audit/override).
-     * Otherwise it queues cleanly as PENDING with verifyMode="MANUAL".
+     * Strict SMS TrxID Auto-Verification:
+     * Checks /paymentSmsInbox/{trxId} (uploaded automatically by the Admin device's
+     * notification sync or pasted manually in the Admin Panel).
+     * - Exact match (same TrxID + same method + same amount + unclaimed):
+     *   Atomically marks claimed, credits wallet instantly as COMPLETED (verifyMode="AUTO_SMS").
+     * - Mismatch / missing / already claimed:
+     *   Fails verification with a clear message and does NOT credit any balance.
      */
     suspend fun submitDepositRequest(
         amount: Int,
@@ -688,7 +709,7 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
         profile: UserProfile?,
         autoDepositEnabled: Boolean
     ): Result<Boolean> {
-        var docPath = "users/unknown/transactions"
+        var docPath = "paymentSmsInbox/unknown"
         return try {
             val uid = requireUserId()
             require(amount in 10..5000) { "Amount must be between ৳10 and ৳5,000" }
@@ -696,11 +717,94 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
             val cleanTrx = trxId.trim().uppercase()
             val cleanInvoice = invoiceId.trim().take(60)
             require(cleanNumber.length in 6..30) { "Enter a valid number" }
-            require(cleanTrx.length in 6..40) { "Enter a valid Transaction ID (TrxID)" }
+            require(cleanTrx.length in 6..20 && Regex("^[A-Z0-9_-]+$").matches(cleanTrx)) {
+                "সঠিক Transaction ID (TrxID) লিখুন।"
+            }
 
-            val trxFormatValid = Regex("^[A-Z0-9]{8,16}$").matches(cleanTrx)
-            val isAutoVerified = autoDepositEnabled && trxFormatValid && profile != null
+            if (autoDepositEnabled && profile != null) {
+                val smsRef = db.collection("paymentSmsInbox").document(cleanTrx)
+                val txRef = userDoc(uid).collection("transactions").document()
+                val notifRef = userDoc(uid).collection("notifications").document()
+                val userRef = userDoc(uid)
+                docPath = smsRef.path
 
+                db.runTransaction { txn ->
+                    val smsSnap = txn.get(smsRef)
+                    if (!smsSnap.exists()) {
+                        throw IllegalStateException(
+                            "ট্রানজেকশন ID '$cleanTrx' অ্যাডমিনের মেসেজ লিস্টে মেলেনি! সঠিক TrxID দিন অথবা মেসেজ আসা পর্যন্ত অপেক্ষা করুন।"
+                        )
+                    }
+                    val alreadyClaimed = smsSnap.getBoolean("claimed") == true
+                    if (alreadyClaimed) {
+                        throw IllegalStateException("এই TrxID ($cleanTrx) আগেই ভেরিফাই করা হয়ে গেছে!")
+                    }
+                    val smsMethod = smsSnap.getString("method").orEmpty()
+                    val smsAmount = smsSnap.getLong("amount") ?: 0L
+                    if (!smsMethod.equals(method, ignoreCase = true)) {
+                        throw IllegalStateException("পেমেন্ট মেথড মেলেনি! এই TrxID টি '$smsMethod'-এর জন্য।")
+                    }
+                    if (smsAmount != amount.toLong()) {
+                        throw IllegalStateException("টাকার পরিমাণ মেলেনি! অ্যাডমিনের মেসেজে পাওয়া গেছে ৳$smsAmount।")
+                    }
+
+                    val userSnap = txn.get(userRef)
+                    val curDeposit = userSnap.getLong("depositBalance") ?: profile.depositBalance
+                    val curWinning = userSnap.getLong("winningBalance") ?: profile.winningBalance
+                    val newDeposit = (curDeposit + smsAmount).coerceAtMost(1_000_000L)
+                    val newWallet = (newDeposit + curWinning).coerceAtMost(1_000_000L)
+
+                    txn.update(
+                        smsRef,
+                        mapOf(
+                            "claimed" to true,
+                            "claimedByUid" to uid,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    txn.set(
+                        txRef,
+                        mapOf(
+                            "userId" to uid,
+                            "type" to "DEPOSIT",
+                            "amount" to smsAmount,
+                            "method" to method.take(30),
+                            "accountNumber" to cleanNumber,
+                            "trxId" to cleanTrx,
+                            "invoiceId" to cleanInvoice,
+                            "verifyMode" to "AUTO_SMS",
+                            "status" to "COMPLETED",
+                            "note" to "$method Auto SMS Verified ($cleanTrx)".take(180),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    txn.update(
+                        userRef,
+                        mapOf(
+                            "depositBalance" to newDeposit,
+                            "walletBalance" to newWallet,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    txn.set(
+                        notifRef,
+                        mapOf(
+                            "userId" to uid,
+                            "title" to "অটো ডিপোজিট ভেরিফাই সফল!",
+                            "body" to "৳$smsAmount ($method • TrxID: $cleanTrx) আপনার ওয়ালেটে যোগ হয়েছে।",
+                            "category" to "WALLET",
+                            "unread" to true,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }.await()
+
+                return Result.success(true)
+            }
+
+            // Manual fallback when Auto SMS verification is toggled OFF by Admin
             val txRef = userDoc(uid).collection("transactions").document()
             docPath = txRef.path
             val batch = db.batch()
@@ -714,38 +818,20 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     "accountNumber" to cleanNumber,
                     "trxId" to cleanTrx,
                     "invoiceId" to cleanInvoice,
-                    "verifyMode" to if (isAutoVerified) "AUTO" else "MANUAL",
-                    "status" to if (isAutoVerified) "COMPLETED" else "PENDING",
-                    "note" to "$method Add Money (TrxID: $cleanTrx)${if (isAutoVerified) " • Auto-Verified" else ""}".take(180),
+                    "verifyMode" to "MANUAL",
+                    "status" to "PENDING",
+                    "note" to "$method Add Money (TrxID: $cleanTrx)".take(180),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
-
-            if (isAutoVerified && profile != null) {
-                val newDeposit = (profile.depositBalance + amount.toLong()).coerceAtMost(1_000_000L)
-                val newWallet = (newDeposit + profile.winningBalance).coerceAtMost(1_000_000L)
-                batch.update(
-                    userDoc(uid),
-                    mapOf(
-                        "depositBalance" to newDeposit,
-                        "walletBalance" to newWallet,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
-
             val notifRef = userDoc(uid).collection("notifications").document()
             batch.set(
                 notifRef,
                 mapOf(
                     "userId" to uid,
-                    "title" to if (isAutoVerified) "অটো ডিপোজিট সফল!" else "অ্যাড মানি রিকোয়েস্ট জমা হয়েছে",
-                    "body" to if (isAutoVerified) {
-                        "৳$amount ($method • $cleanTrx) আপনার ওয়ালেটে সাথে সাথে যোগ হয়েছে।"
-                    } else {
-                        "৳$amount ($method • TrxID: $cleanTrx) অ্যাডমিন ভেরিফিকেশনের জন্য পেন্ডিং আছে।"
-                    },
+                    "title" to "অ্যাড মানি রিকোয়েস্ট জমা হয়েছে",
+                    "body" to "৳$amount ($method • TrxID: $cleanTrx) অ্যাডমিন ভেরিফিকেশনের জন্য পেন্ডিং আছে।",
                     "category" to "WALLET",
                     "unread" to true,
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -753,7 +839,7 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                 )
             )
             batch.commit().await()
-            Result.success(isAutoVerified)
+            Result.success(false)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
