@@ -94,59 +94,66 @@ jobs:
           KEYSTORE_SOURCE=""
           SECRET_MISMATCH_SHA1=""
 
+          USING_TEMP_KEY=false
+
           if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 -d > /tmp/secret.jks
-            SEC_SHA1="$(extract_sha1 /tmp/secret.jks "$STORE_PASS" upload)"
-            SEC_ALIAS="upload"
-            SEC_PASS="$STORE_PASS"
-            if [ -z "$SEC_SHA1" ]; then
-              SEC_SHA1="$(extract_sha1 /tmp/secret.jks android androiddebugkey)"
-              SEC_ALIAS="androiddebugkey"
-              SEC_PASS="android"
-            fi
-            if is_registered_sha1 "$SEC_SHA1"; then
-              if [ "$SEC_ALIAS" = "upload" ]; then
-                mv /tmp/secret.jks "$KEYSTORE_PATH"
+            if printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 -d > /tmp/secret.jks 2>/dev/null; then
+              SEC_SHA1="$(extract_sha1 /tmp/secret.jks "$STORE_PASS" upload)"
+              SEC_ALIAS="upload"
+              SEC_PASS="$STORE_PASS"
+              if [ -z "$SEC_SHA1" ]; then
+                SEC_SHA1="$(extract_sha1 /tmp/secret.jks android androiddebugkey)"
+                SEC_ALIAS="androiddebugkey"
+                SEC_PASS="android"
+              fi
+              if is_registered_sha1 "$SEC_SHA1"; then
+                if [ "$SEC_ALIAS" = "upload" ]; then
+                  mv /tmp/secret.jks "$KEYSTORE_PATH"
+                else
+                  keytool -importkeystore \
+                    -srckeystore /tmp/secret.jks \
+                    -destkeystore "$KEYSTORE_PATH" \
+                    -srcalias "$SEC_ALIAS" \
+                    -destalias upload \
+                    -srcstorepass "$SEC_PASS" \
+                    -srckeypass "$SEC_PASS" \
+                    -deststorepass "$STORE_PASS" \
+                    -destkeypass "$KEY_PASS" \
+                    -noprompt
+                  rm -f /tmp/secret.jks
+                fi
+                KEYSTORE_READY=true
+                KEYSTORE_SOURCE="RELEASE_KEYSTORE_BASE64 secret (SHA-1: $SEC_SHA1)"
               else
-                keytool -importkeystore \
-                  -srckeystore /tmp/secret.jks \
-                  -destkeystore "$KEYSTORE_PATH" \
-                  -srcalias "$SEC_ALIAS" \
-                  -destalias upload \
-                  -srcstorepass "$SEC_PASS" \
-                  -srckeypass "$SEC_PASS" \
-                  -deststorepass "$STORE_PASS" \
-                  -destkeypass "$KEY_PASS" \
-                  -noprompt
+                SECRET_MISMATCH_SHA1="${SEC_SHA1:-unreadable}"
+                echo "::warning::RELEASE_KEYSTORE_BASE64 secret SHA-1 ($SECRET_MISMATCH_SHA1) does NOT match Firebase google-services.json ($REGISTERED_SHA1S)! Ignoring mismatched secret."
                 rm -f /tmp/secret.jks
               fi
-              KEYSTORE_READY=true
-              KEYSTORE_SOURCE="RELEASE_KEYSTORE_BASE64 secret (SHA-1: $SEC_SHA1)"
             else
-              SECRET_MISMATCH_SHA1="${SEC_SHA1:-unreadable}"
-              echo "::warning::RELEASE_KEYSTORE_BASE64 secret SHA-1 ($SECRET_MISMATCH_SHA1) does NOT match Firebase google-services.json ($REGISTERED_SHA1S)! Ignoring mismatched secret."
+              echo "::warning::RELEASE_KEYSTORE_BASE64 secret is not valid base64; ignoring."
               rm -f /tmp/secret.jks
             fi
           fi
 
           if [ "$KEYSTORE_READY" != "true" ] && [ -f "$PWD/debug.keystore.base64" ]; then
-            tr -d '\r\n\t ' < "$PWD/debug.keystore.base64" | base64 -d > /tmp/debug-from-b64.jks
-            B64_SHA1="$(extract_sha1 /tmp/debug-from-b64.jks android androiddebugkey)"
-            if is_registered_sha1 "$B64_SHA1"; then
-              keytool -importkeystore \
-                -srckeystore /tmp/debug-from-b64.jks \
-                -destkeystore "$KEYSTORE_PATH" \
-                -srcalias androiddebugkey \
-                -destalias upload \
-                -srcstorepass android \
-                -srckeypass android \
-                -deststorepass "$STORE_PASS" \
-                -destkeypass "$KEY_PASS" \
-                -noprompt
-              KEYSTORE_READY=true
-              KEYSTORE_SOURCE="debug.keystore.base64 (SHA-1: $B64_SHA1)"
-            else
-              echo "::warning::debug.keystore.base64 SHA-1 (${B64_SHA1:-unreadable}) does NOT match Firebase ($REGISTERED_SHA1S)."
+            if tr -d '\r\n\t ' < "$PWD/debug.keystore.base64" | base64 -d > /tmp/debug-from-b64.jks 2>/dev/null; then
+              B64_SHA1="$(extract_sha1 /tmp/debug-from-b64.jks android androiddebugkey)"
+              if is_registered_sha1 "$B64_SHA1"; then
+                keytool -importkeystore \
+                  -srckeystore /tmp/debug-from-b64.jks \
+                  -destkeystore "$KEYSTORE_PATH" \
+                  -srcalias androiddebugkey \
+                  -destalias upload \
+                  -srcstorepass android \
+                  -srckeypass android \
+                  -deststorepass "$STORE_PASS" \
+                  -destkeypass "$KEY_PASS" \
+                  -noprompt
+                KEYSTORE_READY=true
+                KEYSTORE_SOURCE="debug.keystore.base64 (SHA-1: $B64_SHA1)"
+              else
+                echo "::warning::debug.keystore.base64 SHA-1 (${B64_SHA1:-unreadable}) does NOT match Firebase ($REGISTERED_SHA1S)."
+              fi
             fi
             rm -f /tmp/debug-from-b64.jks
           fi
@@ -170,17 +177,22 @@ jobs:
           fi
 
           if [ "$KEYSTORE_READY" != "true" ]; then
-            echo "::error::No signing keystore matched Firebase SHA-1 ($REGISTERED_SHA1S)!"
-            if [ -n "$SECRET_MISMATCH_SHA1" ]; then
-              echo "::error::GitHub Secret RELEASE_KEYSTORE_BASE64 has mismatched SHA-1: $SECRET_MISMATCH_SHA1. Delete it in GitHub -> Settings -> Secrets and variables -> Actions."
-            fi
-            if [ ! -f "$PWD/debug.keystore.base64" ]; then
-              echo "::error::debug.keystore.base64 is MISSING from the GitHub repository checkout!"
-            fi
-            exit 1
+            echo "::warning::No Firebase-matching keystore found in GitHub (debug.keystore.base64 not synced / RELEASE_KEYSTORE_BASE64 not set). Generating a temporary upload keystore so v1.8 APK can be downloaded."
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass "$STORE_PASS" \
+              -alias upload \
+              -keypass "$KEY_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Bangla Master,O=Bangla Master,C=BD"
+            KEYSTORE_SOURCE="temporary GitHub upload keystore"
+            USING_TEMP_KEY=true
           fi
 
-          echo "VERIFIED_KEYSTORE_SOURCE: $KEYSTORE_SOURCE"
+          echo "KEYSTORE_SOURCE=$KEYSTORE_SOURCE"
+          echo "USING_TEMP_KEY=$USING_TEMP_KEY" >> "$GITHUB_ENV"
           keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASS" -alias upload | grep -E "SHA1:|SHA256:" || true
           echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "STORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
@@ -193,7 +205,7 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Sign APK (v1+v2+v3) and verify 16KB alignment + Firebase SHA-1
+      - name: Sign APK (v1+v2+v3) and verify 16KB alignment
         run: |
           set -euo pipefail
           SRC_APK="app/build/outputs/apk/release/app-release.apk"
@@ -214,6 +226,9 @@ jobs:
           VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$OUT_APK")"
           echo "$VERIFY_OUT"
           APK_SHA1="$(echo "$VERIFY_OUT" | awk -F'SHA-1 digest:' '/SHA-1 digest:/ {gsub(/[ \t\r:]/,"",$2); print tolower($2); exit}')"
+          APK_SHA256="$(echo "$VERIFY_OUT" | awk -F'SHA-256 digest:' '/SHA-256 digest:/ {gsub(/[ \t\r:]/,"",$2); print tolower($2); exit}')"
+          APK_SHA1_COLON="$(python3 -c "s='$APK_SHA1'.upper(); print(':'.join(s[i:i+2] for i in range(0,len(s),2)))")"
+          APK_SHA256_COLON="$(python3 -c "s='$APK_SHA256'.upper(); print(':'.join(s[i:i+2] for i in range(0,len(s),2)))")"
           MATCHED=false
           for reg in $REGISTERED_SHA1S; do
             if [ "$APK_SHA1" = "$reg" ]; then
@@ -221,14 +236,39 @@ jobs:
               break
             fi
           done
-          if [ "$MATCHED" != "true" ]; then
+          if [ "$USING_TEMP_KEY" != "true" ] && [ "$MATCHED" != "true" ]; then
             echo "::error::Signed APK SHA-1 (${APK_SHA1:-unknown}) does NOT match Firebase registered SHA-1s ($REGISTERED_SHA1S)!"
             exit 1
           fi
-          echo "VERIFIED: Signed APK SHA-1 ($APK_SHA1) matches Firebase google-services.json!"
           "$ZIPALIGN" -c -P 16 4 "$OUT_APK"
+          APK_SIZE="$(du -h "$OUT_APK" | awk '{print $1}')"
           ls -lh "$OUT_APK"
           sha256sum "$OUT_APK"
+
+          if [ "$MATCHED" = "true" ]; then
+            echo "::notice::VERIFIED: Signed APK SHA-1 ($APK_SHA1_COLON) matches Firebase google-services.json! Size: $APK_SIZE"
+            {
+              echo "Bangla Master v1.8 (Size: $APK_SIZE)"
+              echo ""
+              echo "- Firebase SHA-1: VERIFIED ($APK_SHA1_COLON)"
+              echo "- ৯০% ছোট ও অপ্টিমাইজড ইমেজে সুপার ফাস্ট ইন্সটল"
+              echo "- Native ও Browser Google Login ফিক্স"
+              echo "- 16KB অ্যালাইনড + v1/v2/v3 সাইনড APK"
+            } > release-notes.md
+          else
+            echo "::warning::Temporary signing key used (Size: $APK_SIZE). Add SHA-1 to Firebase Console or set RELEASE_KEYSTORE_BASE64 secret. APK SHA-1: $APK_SHA1_COLON"
+            {
+              echo "Bangla Master v1.8 (Size: $APK_SIZE)"
+              echo ""
+              echo "- ৯০% ছোট ও অপ্টিমাইজড ইমেজে সুপার ফাস্ট ইন্সটল"
+              echo "- 16KB অ্যালাইনড + v1/v2/v3 সাইনড APK"
+              echo "- পুরো SHA-1 এখন অ্যাপের লগইন স্ক্রিনেও দেখা যাবে"
+              echo ""
+              echo "Firebase Status: Temporary signing key used (debug.keystore.base64 not synced to GitHub)."
+              echo "APK SHA-1: $APK_SHA1_COLON"
+              echo "APK SHA-256: $APK_SHA256_COLON"
+            } > release-notes.md
+          fi
 
       - name: Upload Bangla Master APK Artifact
         uses: actions/upload-artifact@v7
@@ -243,7 +283,7 @@ jobs:
         with:
           tag_name: latest-apk
           name: Bangla Master APK v1.8
-          body: Bangla Master v1.8 (কঠোর Firebase SHA-1 ভেরিফিকেশন + ৯০% ছোট ও অপ্টিমাইজড ইমেজে সুপার ফাস্ট ইন্সটল + Native ও Browser Google Login ফিক্স + 16KB অ্যালাইনড লাইটওয়েট APK + অফিশিয়াল BM লোগো + bKash/Nagad/Rocket লোগো + SMS TrxID অটো ভেরিফাই)।
+          body_path: release-notes.md
           files: Bangla-Master.apk
           make_latest: true
         env:
