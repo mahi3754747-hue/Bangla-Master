@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="bn" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Bangla Master Web App — Esports Arena</title>
+  <meta name="description" content="Bangla Master ওয়েব অ্যাপ — ইনস্টল ছাড়াই সরাসরি ব্রাউজারে Free Fire টুর্নামেন্ট, ওয়ালেট, ডেইলি স্পিন, লিডারবোর্ড ও সাপোর্ট ব্যবহার করুন।" />
+  <meta name="theme-color" content="#0F62FE" />
+  <link rel="icon" type="image/png" href="./assets/favicon.png" />
+  <link rel="apple-touch-icon" href="./assets/bm_logo_192.png" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Orbitron:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./web-app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top App Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="./index.html" class="brand-link" title="Landing Page & APK Download">
+          <img src="./assets/bm_logo_192.png" alt="Bangla Master" class="tb-logo" />
+          <div class="tb-title">
+            <strong>BANGLA</strong><span>MASTER</span>
+          </div>
+        </a>
+      </div>
+      <div class="topbar-right">
+        <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="Toggle Light/Dark theme" title="Light/Dark">🌙</button>
+        <button type="button" class="wallet-pill" id="topWalletBtn">
+          <span>💰</span>
+          <strong id="topWalletBalance">৳0</strong>
+        </button>
+      </div>
+    </header>
+
+    <!-- Notice / Mode Bar -->
+    <div class="notice-strip" id="authBanner">
+      <span id="authStatusText">ওয়েব ভার্সনে স্বাগতম — লাইভ সিঙ্কের জন্য Sign In করুন অথবা ব্রাউজ করুন।</span>
+      <button type="button" class="mini-signin-btn" id="authActionBtn">Sign In</button>
+    </div>
+
+    <!-- Main Scrollable Content -->
+    <main class="content" id="appContent"></main>
+
+    <!-- Modal / Sheet Container -->
+    <div class="modal-backdrop hidden" id="modalBackdrop">
+      <div class="modal-sheet" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <h3 id="modalTitle">Modal</h3>
+          <button type="button" class="close-btn" id="modalCloseBtn" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast hidden" id="toast" role="status"></div>
+
+    <!-- 4-Tab Bottom Navigation Bar -->
+    <nav class="bottom-nav" aria-label="Primary navigation">
+      <button type="button" class="nav-item active" data-tab="home">
+        <span class="nav-ico">🏠</span>
+        <span>HOME</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="matches">
+        <span class="nav-ico">📅</span>
+        <span>MY MATCHES</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="results">
+        <span class="nav-ico">🏆</span>
+        <span>RESULT</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="profile">
+        <span class="nav-ico">👤</span>
+        <span>PROFILE</span>
+      </button>
+    </nav>
+  </div>
+
+  <script src="./firebase-config.js"></script>
+  <script type="module" src="./web-app.js"></script>
+</body>
+</html>

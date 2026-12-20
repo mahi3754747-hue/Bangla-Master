@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mahi3754747-hue.github.io/Bangla-Master/sitemap.xml
