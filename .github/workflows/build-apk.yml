@@ -114,8 +114,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: Bangla Master APK v1.2
-          body: Bangla Master v1.2 (ক্র্যাশ ফিক্সড ও অপ্টিমাইজড APK) — পুরনো অ্যাপ থাকলে আনইন্সটল করে নতুন APK ইন্সটল করুন।
+          name: Bangla Master APK v1.3
+          body: Bangla Master v1.3 (ফুল আনমিনিফায়েড APK — bKash, Nagad, Rocket লোগোসহ সব ফিচার অক্ষুণ্ণ)।
           files: Bangla-Master.apk
           make_latest: true
         env:

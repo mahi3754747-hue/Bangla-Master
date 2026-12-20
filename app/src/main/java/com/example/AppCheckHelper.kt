@@ -21,6 +21,9 @@ fun isFirebaseReady(context: Context): Boolean = try {
 } catch (e: Exception) {
     Log.w(TAG, "FirebaseApp is not configured in this build.", e)
     false
+} catch (e: LinkageError) {
+    Log.w(TAG, "FirebaseApp linkage unavailable in this build.", e)
+    false
 }
 
 fun configureAppCheck(context: Context, intent: Intent?) {

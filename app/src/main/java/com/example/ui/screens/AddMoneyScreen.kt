@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,14 +51,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.TournamentCatalog
 import com.example.data.UserProfile
 import com.example.ui.theme.BkashPink
@@ -81,7 +85,8 @@ private data class PaymentMethodSpec(
     val tag: String?,
     val subtitle: String,
     val brandColor: Color,
-    val textColor: Color = Color.White
+    val textColor: Color = Color.White,
+    val logoRes: Int? = null
 )
 
 @Composable
@@ -108,9 +113,9 @@ fun AddMoneyScreen(
 
     val methods = remember {
         listOf(
-            PaymentMethodSpec("bKash", "bKash", "Recommended", "Gateway · +2%", BkashPink),
-            PaymentMethodSpec("Nagad", "Nagad", null, "Send Money", NagadOrange),
-            PaymentMethodSpec("Rocket", "Rocket", null, "Send Money", RocketPurple),
+            PaymentMethodSpec("bKash", "bKash", "Recommended", "Gateway · +2%", BkashPink, logoRes = R.drawable.logo_bkash),
+            PaymentMethodSpec("Nagad", "Nagad", null, "Send Money", NagadOrange, logoRes = R.drawable.logo_nagad),
+            PaymentMethodSpec("Rocket", "Rocket", null, "Send Money", RocketPurple, logoRes = R.drawable.logo_rocket),
             PaymentMethodSpec("Upay", "Upay", "Recommended", "Gateway · +2%", UpayYellow, UpayBlue)
         )
     }
@@ -410,17 +415,29 @@ fun AddMoneyScreen(
                                                 } else {
                                                     Spacer(Modifier.height(16.dp))
                                                 }
-                                                Surface(
-                                                    color = method.brandColor,
-                                                    shape = RoundedCornerShape(10.dp)
-                                                ) {
-                                                    Text(
-                                                        text = method.title,
-                                                        color = method.textColor,
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 15.sp,
-                                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                                if (method.logoRes != null) {
+                                                    Image(
+                                                        painter = painterResource(method.logoRes),
+                                                        contentDescription = method.title,
+                                                        contentScale = ContentScale.Fit,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(44.dp)
+                                                            .padding(horizontal = 6.dp)
                                                     )
+                                                } else {
+                                                    Surface(
+                                                        color = method.brandColor,
+                                                        shape = RoundedCornerShape(10.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = method.title,
+                                                            color = method.textColor,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 15.sp,
+                                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                                        )
+                                                    }
                                                 }
                                                 Text(
                                                     text = method.subtitle,
@@ -470,16 +487,34 @@ fun AddMoneyScreen(
                                 modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(
-                                    color = selectedSpec.brandColor,
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text(
-                                        text = selectedSpec.title,
-                                        color = selectedSpec.textColor,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
+                                if (selectedSpec.logoRes != null) {
+                                    Surface(
+                                        color = Color.White,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, LightBorder)
+                                    ) {
+                                        Image(
+                                            painter = painterResource(selectedSpec.logoRes),
+                                            contentDescription = selectedSpec.title,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .width(72.dp)
+                                                .height(40.dp)
+                                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                } else {
+                                    Surface(
+                                        color = selectedSpec.brandColor,
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text(
+                                            text = selectedSpec.title,
+                                            color = selectedSpec.textColor,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
