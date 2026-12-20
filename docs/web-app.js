@@ -193,7 +193,7 @@ function renderHome() {
     <div class="dual-banner">
       <a class="tile-btn tile-apk" href="${APK_URL}">
         <span>📲 Download APK</span>
-        <small>Mobile App • v1.7</small>
+        <small>Mobile App • v1.8</small>
       </a>
       <button type="button" class="tile-btn tile-spin" id="openSpinBtn">
         <span>🎡 Daily Free Spin</span>
@@ -328,7 +328,7 @@ function renderProfile() {
       </button>` : ""}
       <a class="menu-item" href="${APK_URL}">
         <span class="menu-ico" style="background:#0f62fe;">📲</span>
-        <div><strong>Download Android APK (v1.4)</strong><small>Full mobile app (~12 MB fast install)</small></div>
+        <div><strong>Download Android APK (v1.8)</strong><small>Full mobile app (~7 MB fast install)</small></div>
         <span class="menu-arrow">›</span>
       </a>
       <a class="menu-item" href="./index.html">
