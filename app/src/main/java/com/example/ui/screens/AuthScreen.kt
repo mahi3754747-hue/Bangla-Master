@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import com.example.BuildConfig
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.checkPendingGoogleAuthResult
@@ -385,7 +386,7 @@ fun AuthScreen(
 
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Secured by Google Sign-In • পরের ধাপে নিয়মাবলী স্বাক্ষর করে শুরু করুন",
+                        text = "v${BuildConfig.VERSION_NAME} • Secured by Google Sign-In • পরের ধাপে নিয়মাবলী স্বাক্ষর করে শুরু করুন",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center

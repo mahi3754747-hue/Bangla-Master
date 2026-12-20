@@ -3,12 +3,15 @@ package com.example.auth
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.isFirebaseReady
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -23,11 +26,43 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+
+private const val EXPECTED_FIREBASE_SHA1 = "e7d965045d8272e3e48dd2a1834cdf16dd1c0a79"
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+@Suppress("DEPRECATION")
+fun getAppSigningSha1(context: Context): String? = try {
+    val pm = context.packageManager
+    val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            ?: info.signingInfo?.signingCertificateHistory?.firstOrNull()?.toByteArray()
+    } else {
+        pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            .signatures?.firstOrNull()?.toByteArray()
+    }
+    sigBytes?.let { bytes ->
+        MessageDigest.getInstance("SHA-1").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+    }
+} catch (_: Exception) {
+    null
+}
+
+private fun formatGoogleAuthError(context: Context, rawMessage: String?): String {
+    val actualSha1 = getAppSigningSha1(context)
+    val certMismatch = actualSha1 != null && !actualSha1.equals(EXPECTED_FIREBASE_SHA1, ignoreCase = true)
+    if (certMismatch || isLikelyConfigError(rawMessage)) {
+        val tag = actualSha1?.take(8)?.uppercase() ?: "UNKNOWN"
+        return "এই APK-এর সাইনিং কী (SHA-1: $tag...) Firebase-এর সাথে মেলেনি! পুরোনো Bangla Master অ্যাপ আনইন্সটল করে নতুন v1.7 APK ইন্সটল করুন।"
+    }
+    return "Google লগইন ব্যর্থ হয়েছে: ${rawMessage?.take(120) ?: "ইন্টারনেট চেক করে আবার চেষ্টা করুন।"}"
 }
 
 private fun resolveWebClientId(context: Context): String? {
@@ -47,8 +82,10 @@ private fun resolveWebClientId(context: Context): String? {
 private fun isLikelyConfigError(message: String?): Boolean {
     val lower = message?.lowercase().orEmpty()
     if (lower.isBlank()) return false
-    return listOf("28444", "developer", "whitelist", "not configured", "signature", "sha-1", "sha1", "code 10", "code: 10")
-        .any { lower.contains(it) }
+    return listOf(
+        "28444", "developer", "whitelist", "not configured", "signature",
+        "sha-1", "sha1", "code 10", "code: 10", "certificate hash", "cert_hash"
+    ).any { lower.contains(it) }
 }
 
 fun checkPendingGoogleAuthResult(
@@ -75,7 +112,11 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
-    if (Firebase.auth.currentUser != null) {
+    if (!isFirebaseReady(context)) {
+        onUnauthenticated()
+        return
+    }
+    if (try { Firebase.auth.currentUser != null } catch (_: Exception) { false }) {
         onAuthSuccess()
         return
     }
@@ -114,14 +155,17 @@ fun attemptAutoSignIn(
 }
 
 /**
- * Browser-based Firebase Google OAuth sign-in.
- * Works on ANY signed APK (including GitHub Actions builds) because it does not depend on local keystore SHA-1.
+ * Browser-based Firebase Google OAuth sign-in fallback.
  */
 fun onGoogleBrowserSignInClicked(
     context: Context,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit
 ) {
+    if (!isFirebaseReady(context)) {
+        onAuthError("Firebase কনফিগারেশন পাওয়া যায়নি। নতুন v1.7 APK ইন্সটল করুন।")
+        return
+    }
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context")
         return
@@ -136,13 +180,11 @@ fun onGoogleBrowserSignInClicked(
             }
             .addOnFailureListener { e ->
                 Log.e("Auth", "Browser Google Sign-In failed", e)
-                onAuthError(
-                    "Google লগইন ব্যর্থ হয়েছে: ${e.localizedMessage ?: "ইন্টারনেট চেক করে আবার চেষ্টা করুন।"}"
-                )
+                onAuthError(formatGoogleAuthError(context, e.localizedMessage))
             }
     } catch (e: Exception) {
         Log.e("Auth", "Failed to start Browser Google Sign-In", e)
-        onAuthError("Google লগইন চালু করা যায়নি: ${e.localizedMessage ?: "Unknown error"}")
+        onAuthError(formatGoogleAuthError(context, e.localizedMessage))
     }
 }
 
@@ -154,13 +196,16 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
+    if (!isFirebaseReady(context)) {
+        onAuthError("Firebase কনফিগারেশন পাওয়া যায়নি। নতুন v1.7 APK ইন্সটল করুন।")
+        return
+    }
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context")
         return
     }
     val clientId = resolveWebClientId(context)
     if (clientId == null) {
-        // Fallback straight to browser OAuth when web client resource is missing
         onGoogleBrowserSignInClicked(context, onAuthSuccess, onAuthError)
         return
     }
@@ -180,8 +225,11 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or rejected: ${e.message}", e)
-            if (isLikelyConfigError(e.message)) {
-                onGoogleBrowserSignInClicked(context, onAuthSuccess, onAuthError)
+            val actualSha1 = getAppSigningSha1(context)
+            val certMismatch = actualSha1 != null && !actualSha1.equals(EXPECTED_FIREBASE_SHA1, ignoreCase = true)
+            if (certMismatch || isLikelyConfigError(e.message)) {
+                onAuthCancelled()
+                onAuthError(formatGoogleAuthError(context, e.message))
             } else {
                 onAuthCancelled()
                 onAuthError("লগইন সম্পন্ন হয়নি। নিচের 'Browser দিয়ে Google Login' বাটনে চাপ দিয়ে লগইন করুন।")
