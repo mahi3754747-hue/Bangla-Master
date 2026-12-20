@@ -42,6 +42,22 @@ jobs:
           if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
             printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 -d > "$KEYSTORE_PATH"
             echo "Restored release keystore from GitHub Secret."
+          elif [ -f "$PWD/debug.keystore.base64" ]; then
+            TMP_DBG="$PWD/.tmp-debug.jks"
+            tr -d '\r\n\t ' < "$PWD/debug.keystore.base64" | base64 -d > "$TMP_DBG"
+            rm -f "$KEYSTORE_PATH"
+            keytool -importkeystore \
+              -srckeystore "$TMP_DBG" \
+              -destkeystore "$KEYSTORE_PATH" \
+              -srcalias androiddebugkey \
+              -destalias upload \
+              -srcstorepass android \
+              -srckeypass android \
+              -deststorepass "$STORE_PASS" \
+              -destkeypass "$KEY_PASS" \
+              -noprompt
+            rm -f "$TMP_DBG"
+            echo "Restored signing key from debug.keystore.base64 (matches Firebase SHA-1)."
           else
             rm -f "$KEYSTORE_PATH"
             keytool -genkeypair -v \
@@ -55,6 +71,7 @@ jobs:
               -dname "CN=Bangla Master,O=Bangla Master,C=BD"
             echo "Generated temporary release upload keystore."
           fi
+          keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASS" -alias upload | grep -E "SHA1:|SHA256:" || true
           echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "STORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
@@ -114,8 +131,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: Bangla Master APK v1.5
-          body: Bangla Master v1.5 (অফিশিয়াল BM লোগো আইকন + সব APK-তে Google Login ও Browser Login ফিক্স + bKash/Nagad/Rocket লোগো + SMS TrxID অটো ভেরিফাই)।
+          name: Bangla Master APK v1.6
+          body: Bangla Master v1.6 (Firebase SHA-1 ম্যাচড সাইনিং + Native ও Browser Google Login ফিক্স + অফিশিয়াল BM লোগো আইকন + bKash/Nagad/Rocket লোগো + SMS TrxID অটো ভেরিফাই)।
           files: Bangla-Master.apk
           make_latest: true
         env:
