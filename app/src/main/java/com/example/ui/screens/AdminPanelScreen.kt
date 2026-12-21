@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppSettings
 import com.example.data.SpinConfig
 import com.example.data.TutorialsConfig
+import com.example.data.UserProfile
 import com.example.data.WalletTransaction
 import com.example.ui.AdminViewModel
 import com.example.ui.theme.BrandBlue
@@ -65,6 +66,7 @@ import com.example.ui.theme.DisplayFontFamily
 @Composable
 fun AdminPanelScreen(
     adminViewModel: AdminViewModel,
+    adminProfile: UserProfile?,
     isOwner: Boolean,
     currentSettings: AppSettings,
     currentSpin: SpinConfig,
@@ -85,9 +87,12 @@ fun AdminPanelScreen(
     val adminRoles by adminViewModel.adminRoles.collectAsStateWithLifecycle()
     val paymentSmsInbox by adminViewModel.paymentSmsInbox.collectAsStateWithLifecycle()
 
-    val tabs = remember(supportThreads, isOwner, paymentSmsInbox) {
+    val openTopUps = remember(topUps) { topUps.count { it.status == "PENDING" || it.status == "PROCESSING" } }
+    val tabs = remember(users.size, openTopUps, supportThreads, isOwner, paymentSmsInbox) {
         buildList {
             add("Settings & Auto")
+            add("Users (${users.size})")
+            add("Top-Ups ($openTopUps)")
             add("SMS Auto (${paymentSmsInbox.count { !it.claimed }})")
             add("Modes")
             add("Matches")
@@ -135,57 +140,70 @@ fun AdminPanelScreen(
                     usersCount = users.size,
                     pendingDeposits = transactions.count { it.type == "DEPOSIT" && it.status == "PENDING" },
                     pendingWithdraws = transactions.count { it.type == "WITHDRAW" && it.status == "PENDING" },
-                    pendingOrders = topUps.count { it.status == "PENDING" } + promos.count { it.status == "PENDING" },
+                    pendingOrders = openTopUps + promos.count { it.status == "PENDING" },
                     currentSettings = currentSettings,
                     onSaveSettings = adminViewModel::saveSettings
                 )
-                1 -> AdminSmsAutoVerifyTab(
+                1 -> AdminUsersManagementTab(
+                    adminProfile = adminProfile,
+                    users = users,
+                    onAdjustBucket = adminViewModel::adjustUserWalletBucket,
+                    onUpdateStatus = adminViewModel::updatePlayerAccountStatus,
+                    onCopyMessage = onCopyMessage
+                )
+                2 -> AdminTopUpOrdersTab(
+                    orders = topUps,
+                    onDeliver = adminViewModel::deliverTopUp,
+                    onReject = { order -> adminViewModel.rejectTopUp(order) },
+                    onCopyMessage = onCopyMessage
+                )
+                3 -> AdminSmsAutoVerifyTab(
                     records = paymentSmsInbox,
                     onUploadRawSms = adminViewModel::uploadPaymentSmsRaw,
                     onUploadManual = adminViewModel::uploadManualPaymentSms,
                     onDelete = adminViewModel::deletePaymentSms
                 )
-                2 -> AdminModesTab(
+                4 -> AdminModesTab(
                     modes = modes,
                     onSave = adminViewModel::saveGameMode,
                     onDelete = adminViewModel::deleteGameMode
                 )
-                3 -> AdminMatchesCrudTab(
+                5 -> AdminMatchesCrudTab(
                     modes = modes,
                     tournaments = tournaments,
                     onSave = adminViewModel::saveTournament,
                     onDelete = adminViewModel::deleteTournament
                 )
-                4 -> AdminTxQueueTab(
+                6 -> AdminTxQueueTab(
                     items = transactions.filter { it.type == "DEPOSIT" },
                     isDeposit = true,
                     onApprove = adminViewModel::approveDeposit,
                     onReject = adminViewModel::rejectDeposit
                 )
-                5 -> AdminTxQueueTab(
+                7 -> AdminTxQueueTab(
                     items = transactions.filter { it.type == "WITHDRAW" },
                     isDeposit = false,
                     onApprove = adminViewModel::completeWithdraw,
                     onReject = adminViewModel::rejectWithdraw
                 )
-                6 -> AdminBadgesAndPrizesTab(
+                8 -> AdminBadgesAndPrizesTab(
                     users = users,
                     onAssignBadges = adminViewModel::assignPlayerBadges,
                     onAwardPrize = adminViewModel::awardWinningPrize
                 )
-                7 -> AdminSpinControlTab(
+                9 -> AdminSpinControlTab(
                     currentSpin = currentSpin,
                     onSave = adminViewModel::saveSpinConfig
                 )
-                8 -> AdminTutorialsTab(
+                10 -> AdminTutorialsTab(
                     currentTutorials = currentTutorials,
                     onSave = adminViewModel::saveTutorialsConfig
                 )
-                9 -> AdminSupportInboxTab(
+                11 -> AdminSupportInboxTab(
                     adminViewModel = adminViewModel,
                     threads = supportThreads
                 )
-                10 -> if (isOwner) {
+                12 -> if (isOwner) {
                     AdminRoleModeTab(
                         adminRoles = adminRoles,
                         users = users,

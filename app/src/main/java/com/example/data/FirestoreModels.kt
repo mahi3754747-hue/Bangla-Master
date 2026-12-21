@@ -46,6 +46,9 @@ data class UserProfile(
     val referredBy: String = "",
     val referralCount: Long = 0L,
     val lastSpinDate: String = "",
+    val accountStatus: String = "ACTIVE",
+    val statusReason: String = "",
+    val suspendedUntil: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -276,6 +279,9 @@ data class TopUpOrder(
     val price: Long = 0L,
     val playerUid: String = "",
     val method: String = "Wallet",
+    val trxId: String = "",
+    val verifyMode: String = "WALLET_AUTO",
+    val aiNote: String = "",
     val status: String = "PENDING",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

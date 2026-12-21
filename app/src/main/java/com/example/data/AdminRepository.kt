@@ -535,8 +535,98 @@ class AdminRepository(private val db: FirebaseFirestore) {
 
     suspend fun deliverTopUpOrder(order: TopUpOrder): Result<Unit> = runCatching {
         requireAdmin()
-        userDoc(order.userId).collection("topupOrders").document(order.id)
-            .update(mapOf("status" to "DELIVERED", "updatedAt" to FieldValue.serverTimestamp())).await()
+        val batch = db.batch()
+        batch.update(
+            userDoc(order.userId).collection("topupOrders").document(order.id),
+            mapOf(
+                "status" to "DELIVERED",
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.set(
+            userDoc(order.userId).collection("notifications").document(),
+            mapOf(
+                "userId" to order.userId,
+                "title" to "ডায়মন্ড টপ-আপ ডেলিভার্ড!",
+                "body" to "${order.packageName} (UID: ${order.playerUid}) সফলভাবে ডেলিভার করা হয়েছে।",
+                "category" to "WALLET",
+                "unread" to true,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.commit().await()
+    }
+
+    suspend fun rejectTopUpOrder(order: TopUpOrder, reason: String = ""): Result<Unit> = runCatching {
+        requireAdmin()
+        require(order.userId.isNotBlank() && order.id.isNotBlank()) { "Invalid order" }
+        val shouldRefund = order.method.equals("Wallet", ignoreCase = true) ||
+            order.verifyMode in setOf("WALLET_AUTO", "AUTO_SMS")
+        val orderRef = userDoc(order.userId).collection("topupOrders").document(order.id)
+        val userRef = userDoc(order.userId)
+        val txRef = userDoc(order.userId).collection("transactions").document()
+        val notifRef = userDoc(order.userId).collection("notifications").document()
+        val cleanNote = reason.trim().ifBlank {
+            if (shouldRefund) "টপ-আপ বাতিল ও ৳${order.price} রিফান্ড করা হয়েছে।" else "টপ-আপ অর্ডার বাতিল করা হয়েছে।"
+        }.take(220)
+
+        db.runTransaction { txn ->
+            val orderSnap = txn.get(orderRef)
+            val currentStatus = orderSnap.getString("status").orEmpty()
+            require(currentStatus != "REJECTED" && currentStatus != "DELIVERED") {
+                "এই অর্ডারটি ইতিমধ্যেই '$currentStatus' করা হয়েছে।"
+            }
+            txn.update(
+                orderRef,
+                mapOf(
+                    "status" to "REJECTED",
+                    "aiNote" to cleanNote,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            if (shouldRefund && order.price > 0L) {
+                val userSnap = txn.get(userRef)
+                val curDeposit = userSnap.getLong("depositBalance") ?: 0L
+                val curWinning = userSnap.getLong("winningBalance") ?: 0L
+                val newDeposit = (curDeposit + order.price).coerceAtMost(1_000_000L)
+                val newWallet = (newDeposit + curWinning).coerceAtMost(1_000_000L)
+                txn.update(
+                    userRef,
+                    mapOf(
+                        "depositBalance" to newDeposit,
+                        "walletBalance" to newWallet,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                txn.set(
+                    txRef,
+                    mapOf(
+                        "userId" to order.userId,
+                        "type" to "BONUS",
+                        "amount" to order.price,
+                        "method" to "Refund",
+                        "verifyMode" to "MANUAL",
+                        "status" to "COMPLETED",
+                        "note" to "Top-Up Refund: ${order.packageName} (${order.playerUid})".take(180),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            txn.set(
+                notifRef,
+                mapOf(
+                    "userId" to order.userId,
+                    "title" to "টপ-আপ অর্ডার বাতিল",
+                    "body" to cleanNote.take(280),
+                    "category" to "WALLET",
+                    "unread" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }.await()
     }
 
     suspend fun approveVideoPromo(promo: VideoPromoSubmission, rewardAmount: Long): Result<Unit> = runCatching {
@@ -640,6 +730,125 @@ class AdminRepository(private val db: FirebaseFirestore) {
                 )
             )
         }
+        batch.commit().await()
+    }
+
+    suspend fun adjustUserWalletBucket(
+        user: UserProfile,
+        bucket: String,
+        isAdd: Boolean,
+        amount: Long,
+        note: String
+    ): Result<Unit> = runCatching {
+        requireAdmin()
+        val uid = user.userId.ifBlank { user.id }
+        require(uid.isNotBlank()) { "Invalid user ID" }
+        require(amount in 1L..500_000L) { "সঠিক টাকার পরিমাণ লিখুন (৳1 - ৳500,000)।" }
+        val isDepositBucket = !bucket.equals("WINNING", ignoreCase = true)
+        val userRef = userDoc(uid)
+        val txRef = userRef.collection("transactions").document()
+        val notifRef = userRef.collection("notifications").document()
+        val bucketLabel = if (isDepositBucket) "Deposit" else "Winning"
+        val actionLabel = if (isAdd) "যোগ (Add)" else "কাটা (Cut)"
+
+        db.runTransaction { txn ->
+            val snap = txn.get(userRef)
+            val curDeposit = snap.getLong("depositBalance") ?: 0L
+            val curWinning = snap.getLong("winningBalance") ?: 0L
+            val delta = if (isAdd) amount else -amount
+            val newDeposit = if (isDepositBucket) {
+                (curDeposit + delta).coerceIn(0L, 1_000_000L)
+            } else curDeposit
+            val newWinning = if (!isDepositBucket) {
+                (curWinning + delta).coerceIn(0L, 1_000_000L)
+            } else curWinning
+            val newWallet = (newDeposit + newWinning).coerceIn(0L, 1_000_000L)
+            val actualDelta = (newDeposit - curDeposit) + (newWinning - curWinning)
+
+            txn.update(
+                userRef,
+                mapOf(
+                    "depositBalance" to newDeposit,
+                    "winningBalance" to newWinning,
+                    "walletBalance" to newWallet,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            txn.set(
+                txRef,
+                mapOf(
+                    "userId" to uid,
+                    "type" to when {
+                        actualDelta >= 0L && !isDepositBucket -> "WINNING"
+                        actualDelta >= 0L -> "BONUS"
+                        else -> "ENTRY_FEE"
+                    },
+                    "amount" to kotlin.math.abs(actualDelta),
+                    "method" to "Admin $bucketLabel",
+                    "verifyMode" to "MANUAL",
+                    "status" to "COMPLETED",
+                    "note" to note.trim().ifBlank { "Admin $bucketLabel $actionLabel" }.take(180),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            txn.set(
+                notifRef,
+                mapOf(
+                    "userId" to uid,
+                    "title" to if (actualDelta >= 0L) "ব্যালেন্স যোগ হয়েছে!" else "ব্যালেন্স সমন্বয় করা হয়েছে",
+                    "body" to "অ্যাডমিন আপনার $bucketLabel ব্যালেন্সে ৳${kotlin.math.abs(actualDelta)} $actionLabel করেছেন। নতুন মোট ব্যালেন্স: ৳$newWallet",
+                    "category" to "WALLET",
+                    "unread" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }.await()
+    }
+
+    suspend fun updatePlayerAccountStatus(
+        user: UserProfile,
+        newStatus: String,
+        reason: String
+    ): Result<Unit> = runCatching {
+        requireAdmin()
+        val uid = user.userId.ifBlank { user.id }
+        require(uid.isNotBlank()) { "Invalid user ID" }
+        require(!AdminConfig.isOwnerEmail(user.email)) {
+            "মেইন ওনার অ্যাকাউন্ট সাসপেন্ড বা ব্যান করা যাবে না।"
+        }
+        val safeStatus = newStatus.uppercase().let {
+            if (it in setOf("ACTIVE", "SUSPENDED", "BANNED")) it else "ACTIVE"
+        }
+        val cleanReason = reason.trim().take(200)
+        val batch = db.batch()
+        batch.update(
+            userDoc(uid),
+            mapOf(
+                "accountStatus" to safeStatus,
+                "statusReason" to if (safeStatus == "ACTIVE") "" else cleanReason,
+                "suspendedUntil" to 0L,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        val notifBody = when (safeStatus) {
+            "BANNED" -> "আপনার অ্যাকাউন্ট স্থায়ীভাবে ব্যান করা হয়েছে। কারণ: ${cleanReason.ifBlank { "নিয়ম ভঙ্গ" }}"
+            "SUSPENDED" -> "আপনার অ্যাকাউন্ট সাময়িকভাবে সাসপেন্ড করা হয়েছে। কারণ: ${cleanReason.ifBlank { "যাচাইকরণ/নিয়ম ভঙ্গ" }}"
+            else -> "আপনার অ্যাকাউন্ট পুনরায় সক্রিয় (Active) করা হয়েছে!"
+        }
+        batch.set(
+            userDoc(uid).collection("notifications").document(),
+            mapOf(
+                "userId" to uid,
+                "title" to "অ্যাকাউন্ট স্ট্যাটাস আপডেট",
+                "body" to notifBody.take(280),
+                "category" to "SUPPORT",
+                "unread" to true,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
         batch.commit().await()
     }
 

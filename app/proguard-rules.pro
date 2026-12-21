@@ -40,11 +40,14 @@
 -keep class com.example.service.** { *; }
 -keep class com.example.auth.** { *; }
 
-# Preserve Ktor & kotlinx.serialization used internally by Firebase AI Logic under R8
+# Preserve Ktor, kotlinx.serialization, and App Check/reCAPTCHA internals used by Firebase AI Logic under R8
 -keep class io.ktor.** { *; }
 -dontwarn io.ktor.**
 -keep class kotlinx.serialization.** { *; }
 -dontwarn kotlinx.serialization.**
+-keep class com.google.firebase.appcheck.** { *; }
+-dontwarn com.google.firebase.appcheck.**
+-keep class com.google.android.play.** { *; }
+-dontwarn com.google.android.play.**
 -dontwarn org.slf4j.**
 -dontwarn java.lang.management.**
-

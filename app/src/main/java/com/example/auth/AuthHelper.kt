@@ -64,7 +64,7 @@ private fun formatGoogleAuthError(context: Context, rawMessage: String?): String
     if (certMismatch || isLikelyConfigError(rawMessage)) {
         val actualLabel = actualSha1?.let(::formatSha1WithColons) ?: "UNKNOWN"
         val expectedLabel = formatSha1WithColons(EXPECTED_FIREBASE_SHA1)
-        return "এই APK-এর SHA-1 Firebase-এর সাথে মেলেনি!\nAPK SHA-1: $actualLabel\nপ্রয়োজন: $expectedLabel\nপুরোনো অ্যাপ আনইন্সটল করে নতুন v1.8 APK ইন্সটল করুন।"
+        return "এই APK-এর SHA-1 Firebase-এর সাথে মেলেনি!\nAPK SHA-1: $actualLabel\nপ্রয়োজন: $expectedLabel\nপুরোনো অ্যাপ আনইন্সটল করে নতুন v1.9 APK ইন্সটল করুন।"
     }
     return "Google লগইন ব্যর্থ হয়েছে: ${rawMessage?.take(120) ?: "ইন্টারনেট চেক করে আবার চেষ্টা করুন।"}"
 }
@@ -167,7 +167,7 @@ fun onGoogleBrowserSignInClicked(
     onAuthError: (String) -> Unit
 ) {
     if (!isFirebaseReady(context)) {
-        onAuthError("Firebase কনফিগারেশন পাওয়া যায়নি। নতুন v1.8 APK ইন্সটল করুন।")
+        onAuthError("Firebase কনফিগারেশন পাওয়া যায়নি। নতুন v1.9 APK ইন্সটল করুন।")
         return
     }
     val activity = context.findActivity() ?: run {
@@ -201,7 +201,7 @@ fun onGoogleSignInClicked(
     onAuthCancelled: () -> Unit = {}
 ) {
     if (!isFirebaseReady(context)) {
-        onAuthError("Firebase কনফিগারেশন পাওয়া যায়নি। নতুন v1.8 APK ইন্সটল করুন।")
+        onAuthError("Firebase কনফিগারেশন পাওয়া যায়নি। নতুন v1.9 APK ইন্সটল করুন।")
         return
     }
     val activity = context.findActivity() ?: run {

@@ -359,6 +359,63 @@ private fun AuthenticatedArenaApp(
         return
     }
 
+    // Server-backed Account Suspension / Ban Gate (non-admin players only)
+    val acctStatus = profile?.accountStatus?.ifBlank { "ACTIVE" }?.uppercase() ?: "ACTIVE"
+    if (profile != null && !isAdmin && acctStatus != "ACTIVE") {
+        val isBanned = acctStatus == "BANNED"
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = if (isBanned) "অ্যাকাউন্ট ব্যান করা হয়েছে" else "অ্যাকাউন্ট সাময়িকভাবে সাসপেন্ড",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = buildString {
+                            append(
+                                if (isBanned) "নিয়ম ভঙ্গের কারণে আপনার অ্যাকাউন্টটি স্থায়ীভাবে বন্ধ করা হয়েছে।"
+                                else "আপনার অ্যাকাউন্টটি অ্যাডমিন সাময়িকভাবে সাসপেন্ড করেছেন।"
+                            )
+                            if (profile.statusReason.isNotBlank()) {
+                                append("\n\nকারণ: ${profile.statusReason}")
+                            }
+                            append("\nUser ID: ${profile.userId.ifBlank { profile.id }}")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = { signOutUser(credentialManager, scope) },
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("blocked_sign_out_button")
+                    ) {
+                        Text("লগআউট করুন (Sign Out)", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     // Sub-screen routing
     if (subScreen != SubScreen.None) {
         Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -451,8 +508,16 @@ private fun AuthenticatedArenaApp(
                 SubScreen.TopUp -> TopUpScreen(
                     profile = profile,
                     topUpOrders = topUpOrders,
-                    onOrderTopUp = { pkg, uid, method -> viewModel.orderTopUp(pkg, uid, method) },
-                    onAddMoneyClick = { viewModel.openSubScreen(SubScreen.AddMoney) }
+                    bkashNumber = appSettings.bkashNumber.ifBlank { appSettings.sendMoneyNumber },
+                    nagadNumber = appSettings.nagadNumber.ifBlank { appSettings.sendMoneyNumber },
+                    rocketNumber = appSettings.rocketNumber.ifBlank { appSettings.sendMoneyNumber },
+                    isBusy = isBusy,
+                    onBack = viewModel::closeSubScreen,
+                    onOrderTopUp = { pkg, uid, method, trxId ->
+                        viewModel.orderTopUp(pkg, uid, method, trxId)
+                    },
+                    onAddMoneyClick = { viewModel.openSubScreen(SubScreen.AddMoney) },
+                    onCopyMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                 )
                 SubScreen.DeveloperInfo -> DeveloperInfoScreen(onBack = viewModel::closeSubScreen)
                 SubScreen.MyProfile -> MyProfileScreen(
@@ -484,6 +549,7 @@ private fun AuthenticatedArenaApp(
                         }
                         AdminPanelScreen(
                             adminViewModel = adminViewModel,
+                            adminProfile = profile,
                             isOwner = isOwner,
                             currentSettings = appSettings,
                             currentSpin = spinConfig,

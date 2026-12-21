@@ -149,6 +149,11 @@ class AdminViewModel(
         adminRepo.deliverTopUpOrder(order)
     }
 
+    fun rejectTopUp(order: TopUpOrder, reason: String = "") =
+        runAction("${order.packageName} বাতিল ও রিফান্ড প্রসেস হয়েছে!") {
+            adminRepo.rejectTopUpOrder(order, reason)
+        }
+
     fun approveVideoPromo(promo: VideoPromoSubmission, reward: Long) =
         runAction("ভিডিও অ্যাপ্রুভ ও ৳$reward বোনাস পাঠানো হয়েছে!") {
             adminRepo.approveVideoPromo(promo, reward)
@@ -167,6 +172,30 @@ class AdminViewModel(
         runAction("${user.displayName}-এর ব্যালেন্স আপডেট হয়েছে!") {
             adminRepo.adjustUserBalance(user, newDeposit, newWinning, note)
         }
+
+    fun adjustUserWalletBucket(
+        user: UserProfile,
+        bucket: String,
+        isAdd: Boolean,
+        amount: Long,
+        note: String
+    ) {
+        val actionWord = if (isAdd) "যোগ" else "কাটা"
+        runAction("${user.displayName}-এর $bucket ব্যালেন্সে ৳$amount $actionWord হয়েছে!") {
+            adminRepo.adjustUserWalletBucket(user, bucket, isAdd, amount, note)
+        }
+    }
+
+    fun updatePlayerAccountStatus(user: UserProfile, newStatus: String, reason: String) {
+        val label = when (newStatus.uppercase()) {
+            "SUSPENDED" -> "সাসপেন্ড"
+            "BANNED" -> "ব্যান"
+            else -> "Active"
+        }
+        runAction("${user.displayName}-এর অ্যাকাউন্ট '$label' করা হয়েছে!") {
+            adminRepo.updatePlayerAccountStatus(user, newStatus, reason)
+        }
+    }
 
     fun saveSettings(settings: AppSettings) = runAction("অ্যাপ সেটিংস ও অটো ডিপোজিট সেভ হয়েছে!") {
         adminRepo.saveAppSettings(settings)

@@ -382,6 +382,7 @@ class BanglaMasterViewModel(
         pkg: TopUpPackage,
         playerUid: String,
         method: String,
+        trxId: String = "",
         onSuccess: () -> Unit = {}
     ) {
         val profile = (profileState.value as? UiState.Success)?.data
@@ -389,12 +390,14 @@ class BanglaMasterViewModel(
             _events.tryEmit("Profile still loading, please try again.")
             return
         }
+        val recentOrders = (topUpOrdersState.value as? UiState.Success)?.data.orEmpty()
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.orderTopUpPackage(pkg, playerUid, method, profile)
+            val result = repository.orderTopUpPackage(pkg, playerUid, method, trxId, profile, recentOrders)
             _isBusy.value = false
-            result.onSuccess {
-                _events.tryEmit("${pkg.name} অর্ডার সফল!")
+            result.onSuccess { decision ->
+                val aiTag = if (decision.aiPowered) "AI যাচাইকৃত" else "অটো যাচাইকৃত"
+                _events.tryEmit("${pkg.name} ($aiTag): ${decision.summaryBn}")
                 onSuccess()
             }.onFailure { err ->
                 _events.tryEmit(err.message ?: "Top-Up order failed")

@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.getAppCheckDiagnostic
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -282,9 +283,13 @@ class AiCoachViewModel : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Firebase AI generation failed", e)
-                _genState.value = AiGenState.Error(
-                    e.localizedMessage ?: "AI কানেকশন সমস্যা হয়েছে। ইন্টারনেট চেক করে আবার চেষ্টা করুন।"
-                )
+                val raw = e.localizedMessage.orEmpty()
+                val msg = if (raw.contains("app check", ignoreCase = true) || raw.contains("403")) {
+                    "AI চালু করতে App Check যাচাই ব্যর্থ হয়েছে ($raw)।\nস্ট্যাটাস: ${getAppCheckDiagnostic()}\n\nসমাধান: Firebase Console → App Check-এ reCAPTCHA Enterprise প্রোভাইডারটি Bangla Master (com.aistudio.banglamaster.kqzvpr)-এর জন্য চালু করুন।"
+                } else {
+                    raw.ifBlank { "AI কানেকশন সমস্যা হয়েছে। ইন্টারনেট চেক করে আবার চেষ্টা করুন।" }
+                }
+                _genState.value = AiGenState.Error(msg)
             }
         }
     }

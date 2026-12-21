@@ -920,69 +920,194 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
         pkg: TopUpPackage,
         playerUid: String,
         method: String,
-        profile: UserProfile
-    ): Result<Unit> {
+        trxId: String,
+        profile: UserProfile,
+        recentOrders: List<TopUpOrder> = emptyList()
+    ): Result<TopUpAiDecision> {
         var docPath = "users/unknown/topupOrders"
         return try {
             val uid = requireUserId()
-            val cleanUid = playerUid.trim()
-            require(cleanUid.length in 5..30) { "Enter a valid Free Fire UID" }
+            require(profile.accountStatus.equals("ACTIVE", ignoreCase = true) || profile.accountStatus.isBlank()) {
+                "আপনার অ্যাকাউন্ট বর্তমানে ${profile.accountStatus} অবস্থায় আছে।"
+            }
+            val cleanUid = playerUid.trim().filter { it.isDigit() }
+            require(cleanUid.length in 5..30) { "সঠিক Free Fire UID দিন (কমপক্ষে ৫ সংখ্যা)।" }
             val price = pkg.priceBdt.toLong()
-            if (method == "Wallet") {
+            val isWallet = method.equals("Wallet", ignoreCase = true)
+            val cleanTrx = trxId.trim().uppercase()
+
+            if (isWallet) {
                 require(profile.walletBalance >= price) {
-                    "Insufficient wallet balance (৳${profile.walletBalance}). Need ৳$price."
+                    "অপর্যাপ্ত ব্যালেন্স (৳${profile.walletBalance})। প্রয়োজন ৳$price।"
+                }
+            } else {
+                require(cleanTrx.length in 6..20 && Regex("^[A-Z0-9_-]+$").matches(cleanTrx)) {
+                    "সঠিক $method TrxID লিখুন (৬–২০ অক্ষর)।"
                 }
             }
 
-            val orderRef = userDoc(uid).collection("topupOrders").document()
+            // Real Gemini AI order/UID validation (structured JSON, honest fallback if AI unreachable)
+            val aiDecision = TopUpAiVerifier.verifyOrder(
+                pkg = pkg,
+                playerUid = cleanUid,
+                method = method,
+                trxId = if (isWallet) "" else cleanTrx,
+                recentOrders = recentOrders
+            )
+            val verifyMode = if (isWallet) "WALLET_AUTO" else "AUTO_SMS"
+            val initialStatus = if (aiDecision.verified) "PROCESSING" else "PENDING"
+            val cleanAiNote = aiDecision.summaryBn.take(220)
+
+            val userRef = userDoc(uid)
+            val orderRef = userRef.collection("topupOrders").document()
+            val txRef = userRef.collection("transactions").document()
+            val notifRef = userRef.collection("notifications").document()
             docPath = orderRef.path
-            val batch = db.batch()
-            batch.set(
-                orderRef,
-                mapOf(
-                    "userId" to uid,
-                    "packageName" to pkg.name.take(80),
-                    "diamonds" to pkg.diamonds.toLong(),
-                    "price" to price,
-                    "playerUid" to cleanUid,
-                    "method" to method.take(30),
-                    "status" to "PENDING",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            if (method == "Wallet") {
-                val deductDeposit = minOf(profile.depositBalance, price)
-                val deductWinning = price - deductDeposit
-                val newDeposit = profile.depositBalance - deductDeposit
-                val newWinning = profile.winningBalance - deductWinning
-                batch.update(
-                    userDoc(uid),
-                    mapOf(
-                        "depositBalance" to newDeposit,
-                        "winningBalance" to newWinning,
-                        "walletBalance" to (newDeposit + newWinning),
-                        "updatedAt" to FieldValue.serverTimestamp()
+
+            if (isWallet) {
+                db.runTransaction { txn ->
+                    val userSnap = txn.get(userRef)
+                    val curDeposit = userSnap.getLong("depositBalance") ?: 0L
+                    val curWinning = userSnap.getLong("winningBalance") ?: 0L
+                    val total = curDeposit + curWinning
+                    if (total < price) {
+                        throw IllegalStateException("অপর্যাপ্ত ব্যালেন্স (৳$total)। প্রয়োজন ৳$price।")
+                    }
+                    val deductDeposit = minOf(curDeposit, price)
+                    val deductWinning = price - deductDeposit
+                    val newDeposit = curDeposit - deductDeposit
+                    val newWinning = curWinning - deductWinning
+
+                    txn.update(
+                        userRef,
+                        mapOf(
+                            "depositBalance" to newDeposit,
+                            "winningBalance" to newWinning,
+                            "walletBalance" to (newDeposit + newWinning),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                )
+                    txn.set(
+                        orderRef,
+                        mapOf(
+                            "userId" to uid,
+                            "packageName" to pkg.name.take(80),
+                            "diamonds" to pkg.diamonds.toLong(),
+                            "price" to price,
+                            "playerUid" to cleanUid,
+                            "method" to "Wallet",
+                            "trxId" to "",
+                            "verifyMode" to verifyMode,
+                            "aiNote" to cleanAiNote,
+                            "status" to initialStatus,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    txn.set(
+                        txRef,
+                        mapOf(
+                            "userId" to uid,
+                            "type" to "TOP_UP",
+                            "amount" to price,
+                            "method" to "Wallet",
+                            "verifyMode" to "AUTO",
+                            "status" to "COMPLETED",
+                            "note" to "${pkg.name} • UID $cleanUid".take(180),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    txn.set(
+                        notifRef,
+                        mapOf(
+                            "userId" to uid,
+                            "title" to "টপ-আপ অর্ডার ভেরিফায়েড!",
+                            "body" to "${pkg.name} (UID: $cleanUid) — $cleanAiNote".take(280),
+                            "category" to "WALLET",
+                            "unread" to true,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }.await()
+            } else {
+                val smsRef = db.collection("paymentSmsInbox").document(cleanTrx)
+                db.runTransaction { txn ->
+                    val smsSnap = txn.get(smsRef)
+                    if (!smsSnap.exists()) {
+                        throw IllegalStateException(
+                            "ট্রানজেকশন ID '$cleanTrx' অ্যাডমিনের SMS লিস্টে মেলেনি! সঠিক TrxID দিন বা একটু অপেক্ষা করুন।"
+                        )
+                    }
+                    if (smsSnap.getBoolean("claimed") == true) {
+                        throw IllegalStateException("এই TrxID ($cleanTrx) আগেই ব্যবহার করা হয়েছে!")
+                    }
+                    val smsMethod = smsSnap.getString("method").orEmpty()
+                    val smsAmount = smsSnap.getLong("amount") ?: 0L
+                    if (!smsMethod.equals(method, ignoreCase = true)) {
+                        throw IllegalStateException("পেমেন্ট মেথড মেলেনি! এই TrxID টি '$smsMethod'-এর জন্য।")
+                    }
+                    if (smsAmount != price) {
+                        throw IllegalStateException("টাকার পরিমাণ মেলেনি! মেসেজে পাওয়া গেছে ৳$smsAmount, প্রয়োজন ৳$price।")
+                    }
+
+                    txn.update(
+                        smsRef,
+                        mapOf(
+                            "claimed" to true,
+                            "claimedByUid" to uid,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    txn.set(
+                        orderRef,
+                        mapOf(
+                            "userId" to uid,
+                            "packageName" to pkg.name.take(80),
+                            "diamonds" to pkg.diamonds.toLong(),
+                            "price" to price,
+                            "playerUid" to cleanUid,
+                            "method" to method.take(30),
+                            "trxId" to cleanTrx,
+                            "verifyMode" to verifyMode,
+                            "aiNote" to cleanAiNote,
+                            "status" to initialStatus,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    txn.set(
+                        txRef,
+                        mapOf(
+                            "userId" to uid,
+                            "type" to "TOP_UP",
+                            "amount" to price,
+                            "method" to method.take(30),
+                            "trxId" to cleanTrx,
+                            "verifyMode" to "AUTO_SMS",
+                            "status" to "COMPLETED",
+                            "note" to "${pkg.name} • $method ($cleanTrx) • UID $cleanUid".take(180),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    txn.set(
+                        notifRef,
+                        mapOf(
+                            "userId" to uid,
+                            "title" to "অটো SMS টপ-আপ ভেরিফায়েড!",
+                            "body" to "${pkg.name} ($method • $cleanTrx) — $cleanAiNote".take(280),
+                            "category" to "WALLET",
+                            "unread" to true,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }.await()
             }
-            val txRef = userDoc(uid).collection("transactions").document()
-            batch.set(
-                txRef,
-                mapOf(
-                    "userId" to uid,
-                    "type" to "TOP_UP",
-                    "amount" to price,
-                    "method" to method.take(30),
-                    "verifyMode" to if (method == "Wallet") "AUTO" else "MANUAL",
-                    "status" to if (method == "Wallet") "COMPLETED" else "PENDING",
-                    "note" to "${pkg.name} for UID $cleanUid".take(160),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-            Result.success(Unit)
+
+            Result.success(aiDecision)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

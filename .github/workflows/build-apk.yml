@@ -177,7 +177,7 @@ jobs:
           fi
 
           if [ "$KEYSTORE_READY" != "true" ]; then
-            echo "::warning::No Firebase-matching keystore found in GitHub (debug.keystore.base64 not synced / RELEASE_KEYSTORE_BASE64 not set). Generating a temporary upload keystore so v1.8 APK can be downloaded."
+            echo "::warning::No Firebase-matching keystore found in GitHub (debug.keystore.base64 not synced / RELEASE_KEYSTORE_BASE64 not set). Generating a temporary upload keystore so v1.9 APK can be downloaded."
             keytool -genkeypair -v \
               -keystore "$KEYSTORE_PATH" \
               -storepass "$STORE_PASS" \
@@ -248,17 +248,18 @@ jobs:
           if [ "$MATCHED" = "true" ]; then
             echo "::notice::VERIFIED: Signed APK SHA-1 ($APK_SHA1_COLON) matches Firebase google-services.json! Size: $APK_SIZE"
             {
-              echo "Bangla Master v1.8 (Size: $APK_SIZE)"
+              echo "Bangla Master v1.9 (Size: $APK_SIZE)"
               echo ""
               echo "- Firebase SHA-1: VERIFIED ($APK_SHA1_COLON)"
-              echo "- ৯০% ছোট ও অপ্টিমাইজড ইমেজে সুপার ফাস্ট ইন্সটল"
-              echo "- Native ও Browser Google Login ফিক্স"
+              echo "- AI Coach App Check রিলিজ হার্ডেনিং ও ডায়াগনস্টিক"
+              echo "- Admin Users (সার্চ, ব্যালেন্স Add/Cut Deposit/Winning, Suspend/Ban)"
+              echo "- Diamond Top-Up Back বাটন ও AI-Verified Auto Top-Up + Admin Top-Ups কিউ"
               echo "- 16KB অ্যালাইনড + v1/v2/v3 সাইনড APK"
             } > release-notes.md
           else
             echo "::warning::Temporary signing key used (Size: $APK_SIZE). Add SHA-1 to Firebase Console or set RELEASE_KEYSTORE_BASE64 secret. APK SHA-1: $APK_SHA1_COLON"
             {
-              echo "Bangla Master v1.8 (Size: $APK_SIZE)"
+              echo "Bangla Master v1.9 (Size: $APK_SIZE)"
               echo ""
               echo "- ৯০% ছোট ও অপ্টিমাইজড ইমেজে সুপার ফাস্ট ইন্সটল"
               echo "- 16KB অ্যালাইনড + v1/v2/v3 সাইনড APK"
@@ -282,7 +283,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: latest-apk
-          name: Bangla Master APK v1.8
+          name: Bangla Master APK v1.9
           body_path: release-notes.md
           files: Bangla-Master.apk
           make_latest: true

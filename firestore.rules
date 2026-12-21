@@ -75,7 +75,15 @@ service cloud.firestore {
         (!('badges' in data) || (data.badges is list && data.badges.size() <= 12)) &&
         (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() <= 30)) &&
         (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 100000)) &&
-        (!('lastSpinDate' in data) || (data.lastSpinDate is string && data.lastSpinDate.size() <= 20));
+        (!('lastSpinDate' in data) || (data.lastSpinDate is string && data.lastSpinDate.size() <= 20)) &&
+        (!('accountStatus' in data) || data.accountStatus in ['ACTIVE', 'SUSPENDED', 'BANNED']) &&
+        (!('statusReason' in data) || (data.statusReason is string && data.statusReason.size() <= 200)) &&
+        (!('suspendedUntil' in data) || (data.suspendedUntil is int && data.suspendedUntil >= 0));
+    }
+
+    function isAccountActive(userId) {
+      return isAdmin() ||
+        get(/databases/$(database)/documents/users/$(userId)).data.get('accountStatus', 'ACTIVE') == 'ACTIVE';
     }
 
     function isValidMatchRegistration(data, userId) {
@@ -125,7 +133,10 @@ service cloud.firestore {
         data.price is int && data.price >= 1 && data.price <= 200000 &&
         data.playerUid is string && data.playerUid.size() >= 5 && data.playerUid.size() <= 30 &&
         data.method is string && data.method.size() >= 1 && data.method.size() <= 30 &&
-        data.status in ['PENDING', 'DELIVERED'];
+        (!('trxId' in data) || (data.trxId is string && data.trxId.size() <= 60)) &&
+        (!('verifyMode' in data) || (data.verifyMode is string && data.verifyMode.size() <= 30)) &&
+        (!('aiNote' in data) || (data.aiNote is string && data.aiNote.size() <= 240)) &&
+        data.status in ['PENDING', 'PROCESSING', 'DELIVERED', 'REJECTED'];
     }
 
     function isValidVideoPromo(data, userId) {
@@ -338,9 +349,11 @@ service cloud.firestore {
           'totalMatches', 'totalKills', 'totalWins', 'totalEarnings',
           'referralCode', 'rulesAccepted', 'signatureText', 'signatureDate',
           'badges', 'referredBy', 'referralCount', 'lastSpinDate',
+          'accountStatus', 'statusReason', 'suspendedUntil',
           'createdAt', 'updatedAt'
         ]) &&
         (!('badges' in incoming()) || incoming().badges.size() == 0) &&
+        (!('accountStatus' in incoming()) || incoming().accountStatus == 'ACTIVE') &&
         isValidTimestamp(incoming().createdAt) &&
         isValidTimestamp(incoming().updatedAt) &&
         isValidUserProfile(incoming(), userId);
@@ -359,9 +372,10 @@ service cloud.firestore {
           'totalMatches', 'totalKills', 'totalWins', 'totalEarnings',
           'rulesAccepted', 'signatureText', 'signatureDate',
           'badges', 'referredBy', 'referralCount', 'lastSpinDate',
+          'accountStatus', 'statusReason', 'suspendedUntil',
           'updatedAt'
         ]) &&
-        (!incoming().diff(existing()).affectedKeys().hasAny(['badges']) || isAdmin());
+        (!incoming().diff(existing()).affectedKeys().hasAny(['badges', 'accountStatus', 'statusReason', 'suspendedUntil']) || isAdmin());
 
       allow delete: if isOwner(userId) && isValidId(userId);
 
@@ -371,6 +385,7 @@ service cloud.firestore {
         allow list: if isOwner(userId) || isAdmin();
 
         allow create: if isOwner(userId) &&
+          isAccountActive(userId) &&
           isValidId(registrationId) &&
           incoming().tournamentId == registrationId &&
           isValidTimestamp(incoming().createdAt) &&
@@ -452,6 +467,7 @@ service cloud.firestore {
         allow list: if isOwner(userId) || isAdmin();
 
         allow create: if isOwner(userId) &&
+          isAccountActive(userId) &&
           isValidId(orderId) &&
           isValidTimestamp(incoming().createdAt) &&
           isValidTimestamp(incoming().updatedAt) &&
@@ -464,7 +480,7 @@ service cloud.firestore {
           incoming().price == existing().price &&
           incoming().createdAt == existing().createdAt &&
           isValidTimestamp(incoming().updatedAt) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'aiNote', 'updatedAt']);
 
         allow delete: if false;
       }
