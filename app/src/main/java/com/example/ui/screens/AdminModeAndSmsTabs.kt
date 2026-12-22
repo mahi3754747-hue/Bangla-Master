@@ -55,14 +55,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.AdminConfig
 import com.example.data.AdminRoleDoc
 import com.example.data.PaymentSmsRecord
 import com.example.data.UserProfile
-import com.example.service.PaymentNotificationListenerService
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandGold
 import com.example.ui.theme.BrandRed
@@ -75,25 +71,6 @@ fun AdminSmsAutoVerifyTab(
     onUploadManual: (trxId: String, method: String, amount: Long, sender: String) -> Unit,
     onDelete: (String) -> Unit
 ) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var hasNotifAccess by remember {
-        mutableStateOf(PaymentNotificationListenerService.isPermissionEnabled(context))
-    }
-    var autoSyncEnabled by remember {
-        mutableStateOf(PaymentNotificationListenerService.isAutoSyncEnabled(context))
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasNotifAccess = PaymentNotificationListenerService.isPermissionEnabled(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
     var rawSms by remember { mutableStateOf("") }
     var manualTrx by remember { mutableStateOf("") }
     var manualMethod by remember { mutableStateOf("bKash") }
@@ -104,60 +81,26 @@ fun AdminSmsAutoVerifyTab(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Notification Auto-Sync Card
+        // Play Protect-safe manual SMS paste notice
         item {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, if (hasNotifAccess) BrandTeal.copy(alpha = 0.5f) else BrandGold.copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, BrandTeal.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            if (hasNotifAccess) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
-                            contentDescription = null,
-                            tint = if (hasNotifAccess) BrandTeal else BrandGold
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Auto Payment SMS Sync", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text(
-                                if (hasNotifAccess) "চালু আছে — bKash/Nagad/Rocket মেসেজ এলেই TrxID অটো ফায়ারবেজে যাবে"
-                                else "বন্ধ আছে — নিচের বাটনে চাপ দিয়ে Notification Access চালু করুন",
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Auto-Upload Incoming Payments", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Switch(
-                            checked = autoSyncEnabled,
-                            onCheckedChange = {
-                                autoSyncEnabled = it
-                                PaymentNotificationListenerService.setAutoSyncEnabled(context, it)
-                            }
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = if (hasNotifAccess) BrandTeal else BrandBlue),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("open_notif_listener_settings")
-                    ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Security, contentDescription = null, tint = BrandTeal, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Play Protect-Safe Manual SMS Mode", fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
                         Text(
-                            if (hasNotifAccess) "Notification Access সেটিংস দেখুন (Connected)"
-                            else "Notification Access চালু করুন",
-                            fontWeight = FontWeight.Bold
+                            "সবার ফোনে দ্রুত ইনস্টল ও Google Play Protect ব্লক বন্ধ রাখতে ব্যাকগ্রাউন্ড SMS Listener সরানো হয়েছে। নিচে bKash/Nagad/Rocket SMS পেস্ট করলেই TrxID অটো ভেরিফাই হবে।",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

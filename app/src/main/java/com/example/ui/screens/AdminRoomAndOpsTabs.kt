@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
@@ -26,6 +27,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -197,33 +199,43 @@ fun AdminRoomPublishTab(
     }
 }
 
-// --- Fair Play Reports & Support Tickets Admin Queue ---
+// --- Fair Play Reports, Support Tickets & Group Spam Reports Admin Queue ---
 @Composable
 fun AdminReportsAndTicketsTab(
     reports: List<FairPlayReportDoc>,
     tickets: List<SupportTicketDoc>,
+    groupReports: List<com.example.data.GroupReportDoc> = emptyList(),
     onUpdateReport: (FairPlayReportDoc, String, String) -> Unit,
-    onReplyTicket: (SupportTicketDoc, String, String) -> Unit
+    onReplyTicket: (SupportTicketDoc, String, String) -> Unit,
+    onUpdateGroupReport: (com.example.data.GroupReportDoc, String, String) -> Unit = { _, _, _ -> },
+    onSuspendReportedPlayer: (uid: String, reason: String) -> Unit = { _, _ -> }
 ) {
-    var mode by remember { mutableIntStateOf(0) } // 0 = Fair Play, 1 = Support Tickets
+    var mode by remember { mutableIntStateOf(0) } // 0 = Fair Play, 1 = Support Tickets, 2 = Group Spam
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             FilterChip(
                 selected = mode == 0,
                 onClick = { mode = 0 },
-                leadingIcon = { Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                label = { Text("Fair Play (${reports.count { it.status == "OPEN" }})") },
+                leadingIcon = { Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                label = { Text("Fair (${reports.count { it.status == "OPEN" }})", fontSize = 11.5.sp, maxLines = 1) },
                 modifier = Modifier.weight(1f)
             )
             FilterChip(
                 selected = mode == 1,
                 onClick = { mode = 1 },
-                leadingIcon = { Icon(Icons.Rounded.ConfirmationNumber, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                label = { Text("Tickets (${tickets.count { it.status == "OPEN" }})") },
+                leadingIcon = { Icon(Icons.Rounded.ConfirmationNumber, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                label = { Text("Ticket (${tickets.count { it.status == "OPEN" }})", fontSize = 11.5.sp, maxLines = 1) },
+                modifier = Modifier.weight(1f)
+            )
+            FilterChip(
+                selected = mode == 2,
+                onClick = { mode = 2 },
+                leadingIcon = { Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                label = { Text("Group (${groupReports.count { it.status == "OPEN" }})", fontSize = 11.5.sp, maxLines = 1) },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -277,7 +289,7 @@ fun AdminReportsAndTicketsTab(
                         }
                     }
                 }
-            } else {
+            } else if (mode == 1) {
                 if (tickets.isEmpty()) {
                     item { Text("কোনো Support Ticket নেই।", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
@@ -318,6 +330,58 @@ fun AdminReportsAndTicketsTab(
                                     colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
                                     modifier = Modifier.weight(1f).height(44.dp)
                                 ) { Text("Resolve & Send", fontSize = 12.sp) }
+                            }
+                        }
+                    }
+                }
+            } else if (mode == 2) {
+                if (groupReports.isEmpty()) {
+                    item { Text("কোনো গ্রুপ স্প্যাম রিপোর্ট নেই।", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                items(groupReports, key = { it.id }) { report ->
+                    var note by remember(report.id) { mutableStateOf(report.adminNote) }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Group: ${report.groupName}", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                Text(
+                                    report.status,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (report.status == "RESOLVED") BrandTeal else BrandRed
+                                )
+                            }
+                            Text("Reported: ${report.reportedName} • Reason: ${report.reason}", fontSize = 11.5.sp, color = BrandBlue)
+                            Text("By: ${report.reporterName} • \"${report.messageExcerpt}\"", fontSize = 12.sp)
+                            OutlinedTextField(
+                                value = note,
+                                onValueChange = { note = it },
+                                label = { Text("Admin Action Note") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    onClick = {
+                                        onSuspendReportedPlayer(report.reportedUid, "Group spam/abuse: ${report.reason}")
+                                        onUpdateGroupReport(report, "RESOLVED", note.ifBlank { "২৪ ঘণ্টার জন্য সাসপেন্ড করা হয়েছে।" })
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandRed),
+                                    modifier = Modifier.weight(1f).height(44.dp)
+                                ) { Text("Suspend 24h", fontSize = 11.sp) }
+                                Button(
+                                    onClick = { onUpdateGroupReport(report, "RESOLVED", note.ifBlank { "ব্যবস্থা নেওয়া হয়েছে।" }) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                                    modifier = Modifier.weight(0.9f).height(44.dp)
+                                ) { Text("Resolve", fontSize = 11.sp) }
+                                OutlinedButton(
+                                    onClick = { onUpdateGroupReport(report, "DISMISSED", note.ifBlank { "বাতিল করা হয়েছে।" }) },
+                                    modifier = Modifier.weight(0.8f).height(44.dp)
+                                ) { Text("Dismiss", fontSize = 11.sp) }
                             }
                         }
                     }

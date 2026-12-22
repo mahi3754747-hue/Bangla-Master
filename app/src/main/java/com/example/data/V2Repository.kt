@@ -402,8 +402,8 @@ class V2Repository(private val db: FirebaseFirestore) {
             mapOf(
                 "userId" to targetUserId,
                 "title" to "আপনার জন্য গিফট বক্স!",
-                "body" to "$title এসেছে! Rewards/Spin থেকে এখনই খুলে দেখুন।",
-                "category" to "SPIN",
+                "body" to "$title এসেছে! প্রোফাইলের Gift অপশন থেকে এখনই খুলে দেখুন।",
+                "category" to "GIFT",
                 "unread" to true,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -412,10 +412,11 @@ class V2Repository(private val db: FirebaseFirestore) {
         batch.commit().await()
     }
 
-    suspend fun openGiftBox(box: GiftBoxDoc): Result<String> = runCatching {
+    suspend fun openGiftBox(box: GiftBoxDoc, settings: AppSettings = AppSettings()): Result<String> = runCatching {
         val uid = requireUid()
         val boxRef = userDoc(uid).collection("giftBoxes").document(box.id)
         val userRef = userDoc(uid)
+        val lbRef = db.collection("publicLeaderboard").document(uid)
         val ticketRef = userDoc(uid).collection("freeTickets").document()
 
         var summary = ""
@@ -425,41 +426,98 @@ class V2Repository(private val db: FirebaseFirestore) {
                 throw IllegalStateException("এই গিফট বক্স আগেই খোলা হয়েছে!")
             }
             val uSnap = txn.get(userRef)
+            val realType = snap.getString("rewardType").orEmpty().ifBlank { box.rewardType }
+            val realAmount = (snap.getLong("amountBdt") ?: box.amountBdt).coerceAtLeast(0L)
+            val realMatchId = snap.getString("ticketMatchId").orEmpty().ifBlank { box.ticketMatchId }
+            val realMatchTitle = snap.getString("ticketMatchTitle").orEmpty().ifBlank { box.ticketMatchTitle }
+            val realTitleId = snap.getString("titleId").orEmpty().ifBlank { box.titleId }
+
             txn.update(boxRef, mapOf("opened" to true))
-            when (box.rewardType) {
+            when (realType.uppercase()) {
                 "FREE_TICKET" -> {
                     txn.set(
                         ticketRef,
                         mapOf(
                             "userId" to uid,
-                            "matchId" to box.ticketMatchId,
-                            "matchTitle" to box.ticketMatchTitle.ifBlank { "Special Match" },
+                            "matchId" to realMatchId,
+                            "matchTitle" to realMatchTitle.ifBlank { "Special Match" },
                             "used" to false,
                             "createdAt" to FieldValue.serverTimestamp()
                         )
                     )
-                    summary = "ফ্রি ম্যাচ টিকেট পেয়েছেন: ${box.ticketMatchTitle.ifBlank { "Match" }}"
+                    summary = "ফ্রি ম্যাচ টিকেট পেয়েছেন: ${realMatchTitle.ifBlank { "Special Match" }}\nএই ম্যাচে জয়েন করলে এন্ট্রি ফি ৳0!"
                 }
                 "TITLE" -> {
                     val existingTitles = (uSnap.get("earnedTitles") as? List<*>)
                         ?.mapNotNull { it as? String }?.toMutableSet() ?: mutableSetOf()
-                    if (box.titleId.isNotBlank()) existingTitles.add(box.titleId)
-                    txn.update(userRef, mapOf("earnedTitles" to existingTitles.toList()))
-                    summary = "স্পেশাল টাইটেল আনলক হয়েছে: ${PlayerTitle.fromId(box.titleId)?.label ?: box.titleId}"
+                    if (realTitleId.isNotBlank()) existingTitles.add(realTitleId)
+                    val equipped = uSnap.getString("equippedTitle").orEmpty().ifBlank { realTitleId }
+                    txn.update(
+                        userRef,
+                        mapOf(
+                            "earnedTitles" to existingTitles.toList(),
+                            "equippedTitle" to equipped,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    txn.set(
+                        lbRef,
+                        mapOf(
+                            "userId" to uid,
+                            "earnedTitles" to existingTitles.toList(),
+                            "equippedTitle" to equipped,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ),
+                        SetOptions.merge()
+                    )
+                    summary = "স্পেশাল টাইটেল আনলক হয়েছে: ${PlayerTitle.fromId(realTitleId)?.label ?: realTitleId}"
+                }
+                "XP" -> {
+                    val oldXp = uSnap.getLong("xp") ?: 0L
+                    val oldLevel = PlayerProgressionUtils.computeLevel(oldXp, settings.xpPerLevel)
+                    val newXp = oldXp + realAmount
+                    val newLevel = PlayerProgressionUtils.computeLevel(newXp, settings.xpPerLevel)
+                    val levelUpBonus = if (newLevel > oldLevel) (newLevel - oldLevel) * settings.levelUpRewardBdt else 0L
+                    val curDep = uSnap.getLong("depositBalance") ?: 0L
+                    val curWin = uSnap.getLong("winningBalance") ?: 0L
+                    val newWin = curWin + levelUpBonus
+                    txn.update(
+                        userRef,
+                        mapOf(
+                            "xp" to newXp,
+                            "level" to newLevel.toLong(),
+                            "winningBalance" to newWin,
+                            "walletBalance" to (curDep + newWin),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    txn.set(
+                        lbRef,
+                        mapOf(
+                            "userId" to uid,
+                            "level" to newLevel.toLong(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ),
+                        SetOptions.merge()
+                    )
+                    summary = if (levelUpBonus > 0L) {
+                        "অভিনন্দন! +$realAmount XP পেয়েছেন এবং Level $newLevel-এ উঠেছেন (+৳$levelUpBonus বোনাস)!"
+                    } else {
+                        "অভিনন্দন! গিফট বক্স থেকে +$realAmount XP পেয়েছেন!"
+                    }
                 }
                 else -> {
                     val curDep = uSnap.getLong("depositBalance") ?: 0L
                     val curWin = uSnap.getLong("winningBalance") ?: 0L
-                    val add = box.amountBdt.coerceAtLeast(0L)
                     txn.update(
                         userRef,
                         mapOf(
-                            "depositBalance" to (curDep + add),
-                            "walletBalance" to (curDep + add + curWin),
+                            "depositBalance" to (curDep + realAmount),
+                            "walletBalance" to (curDep + realAmount + curWin),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
-                    summary = "অভিনন্দন! গিফট বক্স থেকে ৳$add বোনাস পেয়েছেন!"
+                    summary = "অভিনন্দন! গিফট বক্স থেকে ৳$realAmount বোনাস পেয়েছেন!"
                 }
             }
         }.await()

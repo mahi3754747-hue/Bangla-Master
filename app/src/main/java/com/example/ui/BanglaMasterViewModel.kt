@@ -48,10 +48,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-// 4-tab frosted bottom bar matching the light-first XEB TOUR reference design
+// 5-tab frosted bottom bar: HOME | MY MATCHES | CHAT | RESULT | PROFILE
 enum class AppTab(val label: String, val labelBn: String) {
     HOME("HOME", "হোম"),
-    MY_MATCHES("MY MATCHES", "ম্যাচ"),
+    MY_MATCHES("MATCHES", "ম্যাচ"),
+    CHAT("CHAT", "চ্যাট"),
     RESULTS("RESULT", "রেজাল্ট"),
     PROFILE("PROFILE", "প্রোফাইল")
 }
@@ -81,6 +82,8 @@ sealed interface SubScreen {
     data object SupportTickets : SubScreen
     data object BackupCredentials : SubScreen
     data object MissionsAndGifts : SubScreen
+    data object Gifts : SubScreen
+    data object Rewards : SubScreen
     data class ModeMatches(val mode: GameModeDoc) : SubScreen
     data class CategoryMatches(val category: GameCategory) : SubScreen
     data class MatchDetail(val tournament: Tournament) : SubScreen
@@ -454,7 +457,7 @@ class BanglaMasterViewModel(
     fun openGiftBox(box: GiftBoxDoc, onOpened: (String) -> Unit = {}) {
         viewModelScope.launch {
             _isBusy.value = true
-            val res = v2Repo.openGiftBox(box)
+            val res = v2Repo.openGiftBox(box, appSettings.value)
             _isBusy.value = false
             res.onSuccess { summary ->
                 _events.tryEmit(summary)

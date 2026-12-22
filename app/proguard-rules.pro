@@ -36,8 +36,12 @@
 -dontwarn java.lang.instrument.**
 -dontwarn javax.annotation.**
 
-# Preserve NotificationListenerService and auth helpers
--keep class com.example.service.** { *; }
+# Preserve WebRTC & auth helpers
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**
+-keep class io.getstream.** { *; }
+-dontwarn io.getstream.**
+-keep class com.example.rtc.** { *; }
 -keep class com.example.auth.** { *; }
 
 # Preserve Ktor, kotlinx.serialization, and App Check/reCAPTCHA internals used by Firebase AI Logic under R8

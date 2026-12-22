@@ -51,7 +51,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.AdminDirectoryMember
 import com.example.data.AppSettings
+import com.example.data.GroupReportDoc
 import com.example.data.SpinConfig
 import com.example.data.TutorialsConfig
 import com.example.data.UserProfile
@@ -63,6 +65,33 @@ import com.example.ui.theme.BrandRed
 import com.example.ui.theme.BrandTeal
 import com.example.ui.theme.DisplayFontFamily
 
+private enum class AdminTab {
+    SETTINGS,
+    USERS,
+    TOPUPS,
+    SMS_AUTO,
+    MODES,
+    MATCHES,
+    ROOM_ID,
+    ROSTER_SCORE,
+    BANNER_RULES,
+    NOTIFY,
+    SEND_GIFT,
+    MISSIONS,
+    CUSTOM_SPIN,
+    TITLES,
+    REPORTS,
+    DEPOSITS,
+    WITHDRAWS,
+    WITHDRAW_HIST,
+    BADGES_PRIZE,
+    SPIN_WHEEL,
+    TUTORIALS,
+    SUPPORT,
+    ADMINS,
+    ADMIN_MODE
+}
+
 @Composable
 fun AdminPanelScreen(
     adminViewModel: AdminViewModel,
@@ -71,6 +100,12 @@ fun AdminPanelScreen(
     currentSettings: AppSettings,
     currentSpin: SpinConfig,
     currentTutorials: TutorialsConfig,
+    groupReports: List<GroupReportDoc> = emptyList(),
+    onUpdateGroupReport: (GroupReportDoc, String, String) -> Unit = { _, _, _ -> },
+    onOpenAdminHqChat: (List<String>) -> Unit = {},
+    onStartAdminHqCall: (List<String>, String) -> Unit = { _, _ -> },
+    onOpenAdminDm: (AdminDirectoryMember) -> Unit = {},
+    onStartAdminCall: (AdminDirectoryMember, String) -> Unit = { _, _ -> },
     onBack: () -> Unit,
     onCopyMessage: (String) -> Unit
 ) {
@@ -97,34 +132,42 @@ fun AdminPanelScreen(
         users.count { it.lastActiveAtMillis > 0L && (nowMillis - it.lastActiveAtMillis) <= 3 * 60_000L }
     }
     val openTopUps = remember(topUps) { topUps.count { it.status == "PENDING" || it.status == "PROCESSING" } }
-    val openReportsAndTickets = remember(fairPlayReports, supportTickets) {
-        fairPlayReports.count { it.status == "OPEN" } + supportTickets.count { it.status == "OPEN" }
+    val openReportsAndTickets = remember(fairPlayReports, supportTickets, groupReports) {
+        fairPlayReports.count { it.status == "OPEN" } +
+            supportTickets.count { it.status == "OPEN" } +
+            groupReports.count { it.status == "OPEN" }
     }
-    val tabs = remember(users.size, openTopUps, supportThreads, isOwner, paymentSmsInbox, openReportsAndTickets) {
-        buildList {
-            add("Settings & Auto")
-            add("Users (${users.size})")
-            add("Top-Ups ($openTopUps)")
-            add("SMS Auto (${paymentSmsInbox.count { !it.claimed }})")
-            add("Modes")
-            add("Matches")
-            add("Room ID")
-            add("Roster & Score")
-            add("Banner & Rules")
-            add("Notify & Gifts")
-            add("Reports ($openReportsAndTickets)")
-            add("Deposits")
-            add("Withdraws")
-            add("Withdraw Hist")
-            add("Badges & Prize")
-            add("Spin Wheel")
-            add("Tutorials")
-            add("Support (${supportThreads.count { it.unreadByAdmin }})")
-            if (isOwner) add("Admin Mode")
+    val tabEntries = remember(users.size, openTopUps, supportThreads, isOwner, paymentSmsInbox, openReportsAndTickets, missions.size) {
+        buildList<Pair<AdminTab, String>> {
+            add(AdminTab.SETTINGS to "Settings & Auto")
+            add(AdminTab.USERS to "Users (${users.size})")
+            add(AdminTab.TOPUPS to "Top-Ups ($openTopUps)")
+            add(AdminTab.SMS_AUTO to "SMS Auto (${paymentSmsInbox.count { !it.claimed }})")
+            add(AdminTab.MODES to "Modes")
+            add(AdminTab.MATCHES to "Matches")
+            add(AdminTab.ROOM_ID to "Room ID")
+            add(AdminTab.ROSTER_SCORE to "Roster & Score")
+            add(AdminTab.BANNER_RULES to "Banner & Rules")
+            add(AdminTab.NOTIFY to "Notify")
+            add(AdminTab.SEND_GIFT to "Send Gift")
+            add(AdminTab.MISSIONS to "XP Missions (${missions.size})")
+            add(AdminTab.CUSTOM_SPIN to "Custom Spin")
+            add(AdminTab.TITLES to "Titles")
+            add(AdminTab.REPORTS to "Reports ($openReportsAndTickets)")
+            add(AdminTab.DEPOSITS to "Deposits")
+            add(AdminTab.WITHDRAWS to "Withdraws")
+            add(AdminTab.WITHDRAW_HIST to "Withdraw Hist")
+            add(AdminTab.BADGES_PRIZE to "Badges & Prize")
+            add(AdminTab.SPIN_WHEEL to "Spin Wheel")
+            add(AdminTab.TUTORIALS to "Tutorials")
+            add(AdminTab.SUPPORT to "Support (${supportThreads.count { it.unreadByAdmin }})")
+            add(AdminTab.ADMINS to "Admins")
+            if (isOwner) add(AdminTab.ADMIN_MODE to "Admin Mode")
         }
     }
     var selectedTab by remember { mutableIntStateOf(0) }
-    val safeSelectedTab = selectedTab.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+    val safeSelectedTab = selectedTab.coerceIn(0, (tabEntries.size - 1).coerceAtLeast(0))
+    val activeTab = tabEntries[safeSelectedTab].first
 
     Column(
         modifier = Modifier
@@ -143,7 +186,7 @@ fun AdminPanelScreen(
             containerColor = MaterialTheme.colorScheme.surface,
             edgePadding = 10.dp
         ) {
-            tabs.forEachIndexed { idx, label ->
+            tabEntries.forEachIndexed { idx, (_, label) ->
                 Tab(
                     selected = safeSelectedTab == idx,
                     onClick = { selectedTab = idx },
@@ -153,8 +196,8 @@ fun AdminPanelScreen(
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            when (safeSelectedTab) {
-                0 -> AdminOverviewAndSettingsTab(
+            when (activeTab) {
+                AdminTab.SETTINGS -> AdminOverviewAndSettingsTab(
                     usersCount = users.size,
                     liveActiveCount = liveActiveCount,
                     pendingDeposits = transactions.count { it.type == "DEPOSIT" && it.status == "PENDING" },
@@ -163,7 +206,7 @@ fun AdminPanelScreen(
                     currentSettings = currentSettings,
                     onSaveSettings = adminViewModel::saveSettings
                 )
-                1 -> AdminUsersManagementTab(
+                AdminTab.USERS -> AdminUsersManagementTab(
                     adminProfile = adminProfile,
                     users = users,
                     onAdjustBucket = adminViewModel::adjustUserWalletBucket,
@@ -171,99 +214,128 @@ fun AdminPanelScreen(
                     onCopyMessage = onCopyMessage,
                     onSuspendWithDuration = adminViewModel::suspendPlayerWithDuration
                 )
-                2 -> AdminTopUpOrdersTab(
+                AdminTab.TOPUPS -> AdminTopUpOrdersTab(
                     orders = topUps,
                     onDeliver = adminViewModel::deliverTopUp,
                     onReject = { order -> adminViewModel.rejectTopUp(order) },
                     onCopyMessage = onCopyMessage
                 )
-                3 -> AdminSmsAutoVerifyTab(
+                AdminTab.SMS_AUTO -> AdminSmsAutoVerifyTab(
                     records = paymentSmsInbox,
                     onUploadRawSms = adminViewModel::uploadPaymentSmsRaw,
                     onUploadManual = adminViewModel::uploadManualPaymentSms,
                     onDelete = adminViewModel::deletePaymentSms
                 )
-                4 -> AdminModesTab(
+                AdminTab.MODES -> AdminModesTab(
                     modes = modes,
                     onSave = adminViewModel::saveGameMode,
                     onDelete = adminViewModel::deleteGameMode
                 )
-                5 -> AdminMatchesCrudTab(
+                AdminTab.MATCHES -> AdminMatchesCrudTab(
                     modes = modes,
                     tournaments = tournaments,
                     onSave = adminViewModel::saveTournament,
                     onDelete = adminViewModel::deleteTournament
                 )
-                6 -> AdminRoomPublishTab(
+                AdminTab.ROOM_ID -> AdminRoomPublishTab(
                     tournaments = tournaments,
                     registrations = registrations,
                     onPublishRoom = adminViewModel::publishMatchRoom
                 )
-                7 -> AdminRosterAndScoringTab(
+                AdminTab.ROSTER_SCORE -> AdminRosterAndScoringTab(
                     tournaments = tournaments,
                     registrations = registrations,
                     settings = currentSettings,
                     onScoreRegistration = adminViewModel::scoreMatchRegistration,
                     onCleanupExpiredMatches = adminViewModel::cleanupExpiredMatches
                 )
-                8 -> AdminBannerAndRulesTab(
+                AdminTab.BANNER_RULES -> AdminBannerAndRulesTab(
                     currentSettings = currentSettings,
                     currentRules = rulesConfig,
                     onSaveSettings = adminViewModel::saveSettings,
                     onSaveRules = adminViewModel::saveRulesConfig,
                     onToast = onCopyMessage
                 )
-                9 -> AdminNotifyAndRewardsTab(
+                AdminTab.NOTIFY -> AdminNotifyOnlyTab(
+                    users = users,
+                    onSendNotification = adminViewModel::sendAdminNotification
+                )
+                AdminTab.SEND_GIFT -> AdminSendGiftTab(
                     users = users,
                     tournaments = tournaments,
+                    onGrantGiftBox = adminViewModel::grantGiftBox
+                )
+                AdminTab.MISSIONS -> AdminMissionsOnlyTab(
                     missions = missions,
-                    onSendNotification = adminViewModel::sendAdminNotification,
                     onSaveMission = adminViewModel::saveMission,
-                    onDeleteMission = adminViewModel::deleteMission,
-                    onGrantGiftBox = adminViewModel::grantGiftBox,
-                    onCreateCustomSpin = adminViewModel::createCustomSpinGrant,
+                    onDeleteMission = adminViewModel::deleteMission
+                )
+                AdminTab.CUSTOM_SPIN -> AdminCustomSpinTab(
+                    users = users,
+                    tournaments = tournaments,
+                    onCreateCustomSpin = adminViewModel::createCustomSpinGrant
+                )
+                AdminTab.TITLES -> AdminTitlesOnlyTab(
+                    users = users,
                     onGrantTitles = adminViewModel::grantPlayerTitles
                 )
-                10 -> AdminReportsAndTicketsTab(
+                AdminTab.REPORTS -> AdminReportsAndTicketsTab(
                     reports = fairPlayReports,
                     tickets = supportTickets,
+                    groupReports = groupReports,
                     onUpdateReport = adminViewModel::updateFairPlayReport,
-                    onReplyTicket = adminViewModel::replySupportTicket
+                    onReplyTicket = adminViewModel::replySupportTicket,
+                    onUpdateGroupReport = onUpdateGroupReport,
+                    onSuspendReportedPlayer = { uid, reason ->
+                        val target = users.firstOrNull { it.userId == uid || it.id == uid }
+                        if (target != null) {
+                            adminViewModel.suspendPlayerWithDuration(target, "SUSPENDED", reason, 24L)
+                        }
+                    }
                 )
-                11 -> AdminTxQueueTab(
+                AdminTab.DEPOSITS -> AdminTxQueueTab(
                     items = transactions.filter { it.type == "DEPOSIT" },
                     isDeposit = true,
                     onApprove = adminViewModel::approveDeposit,
                     onReject = adminViewModel::rejectDeposit
                 )
-                12 -> AdminTxQueueTab(
+                AdminTab.WITHDRAWS -> AdminTxQueueTab(
                     items = transactions.filter { it.type == "WITHDRAW" },
                     isDeposit = false,
                     onApprove = adminViewModel::completeWithdraw,
                     onReject = adminViewModel::rejectWithdraw
                 )
-                13 -> AdminWithdrawHistorySearchTab(
+                AdminTab.WITHDRAW_HIST -> AdminWithdrawHistorySearchTab(
                     transactions = transactions,
                     users = users
                 )
-                14 -> AdminBadgesAndPrizesTab(
+                AdminTab.BADGES_PRIZE -> AdminBadgesAndPrizesTab(
                     users = users,
                     onAssignBadges = adminViewModel::assignPlayerBadges,
                     onAwardPrize = adminViewModel::awardWinningPrize
                 )
-                15 -> AdminSpinControlTab(
+                AdminTab.SPIN_WHEEL -> AdminSpinControlTab(
                     currentSpin = currentSpin,
                     onSave = adminViewModel::saveSpinConfig
                 )
-                16 -> AdminTutorialsTab(
+                AdminTab.TUTORIALS -> AdminTutorialsTab(
                     currentTutorials = currentTutorials,
                     onSave = adminViewModel::saveTutorialsConfig
                 )
-                17 -> AdminSupportInboxTab(
+                AdminTab.SUPPORT -> AdminSupportInboxTab(
                     adminViewModel = adminViewModel,
                     threads = supportThreads
                 )
-                18 -> if (isOwner) {
+                AdminTab.ADMINS -> AdminDirectoryAndChatTab(
+                    currentUid = adminProfile?.userId.orEmpty(),
+                    users = users,
+                    adminRoles = adminRoles,
+                    onOpenHqChat = onOpenAdminHqChat,
+                    onStartHqCall = onStartAdminHqCall,
+                    onOpenAdminDm = onOpenAdminDm,
+                    onStartAdminCall = onStartAdminCall
+                )
+                AdminTab.ADMIN_MODE -> if (isOwner) {
                     AdminRoleModeTab(
                         adminRoles = adminRoles,
                         users = users,

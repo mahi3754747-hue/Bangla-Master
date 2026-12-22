@@ -66,13 +66,17 @@ import com.example.data.AppLanguage
 import com.example.data.BanglaMasterRepository
 import com.example.data.PreferencesManager
 import com.example.data.PublicLeaderboardDoc
+import com.example.data.SocialIds
+import com.example.data.SocialRepository
 import com.example.data.UiState
 import com.example.data.V2Repository
+import com.example.ui.ActiveConversation
 import com.example.ui.AdminViewModel
 import com.example.ui.AiCoachPersona
 import com.example.ui.AiCoachViewModel
 import com.example.ui.AppTab
 import com.example.ui.BanglaMasterViewModel
+import com.example.ui.SocialViewModel
 import com.example.ui.SubScreen
 import com.example.ui.components.AnimatedSuspendCountdownCard
 import com.example.ui.components.BanglaMasterBottomBar
@@ -80,6 +84,7 @@ import com.example.ui.components.BanglaMasterNavRail
 import com.example.ui.components.BanglaMasterTopBar
 import com.example.ui.components.SupportFloatingButton
 import com.example.ui.screens.AchievementsScreen
+import com.example.ui.screens.ActiveCallScreen
 import com.example.ui.screens.AddMoneyScreen
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AiChatScreen
@@ -87,12 +92,15 @@ import com.example.ui.screens.AiHubScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BackupCredentialsScreen
 import com.example.ui.screens.CategoryMatchesScreen
+import com.example.ui.screens.ChatHubScreen
 import com.example.ui.screens.DailySpinScreen
 import com.example.ui.screens.DeveloperInfoScreen
 import com.example.ui.screens.FairPlayReportScreen
 import com.example.ui.screens.FirebaseSetupScreen
+import com.example.ui.screens.GiftsScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.IncomingCallOverlay
 import com.example.ui.screens.InviteFriendsScreen
 import com.example.ui.screens.LeaderboardScreen
 import com.example.ui.screens.MatchDetailScreen
@@ -105,6 +113,7 @@ import com.example.ui.screens.ProPlayerProfileScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.PublicProfileSheet
 import com.example.ui.screens.ResultsScreen
+import com.example.ui.screens.RewardsScreen
 import com.example.ui.screens.RulesAgreementScreen
 import com.example.ui.screens.SeasonalRankingScreen
 import com.example.ui.screens.SplashScreen
@@ -112,7 +121,9 @@ import com.example.ui.screens.SupportChatScreen
 import com.example.ui.screens.SupportTicketsScreen
 import com.example.ui.screens.TeamRecruitmentScreen
 import com.example.ui.screens.TopUpScreen
+import com.example.ui.screens.UnifiedConversationScreen
 import com.example.ui.screens.VideoPromoScreen
+import com.example.ui.screens.VisitFriendState
 import com.example.ui.screens.WalletScreen
 import com.example.ui.screens.WithdrawScreen
 import com.example.ui.theme.BanglaMasterTheme
@@ -273,6 +284,17 @@ private fun AuthenticatedArenaApp(
         }
     )
 
+    val socialViewModel: SocialViewModel = viewModel(
+        key = "social_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                SocialViewModel(SocialRepository(db), currentUserId)
+            }
+        }
+    )
+
     val aiViewModel: AiCoachViewModel = viewModel(key = "ai_$currentUserId")
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
@@ -329,9 +351,50 @@ private fun AuthenticatedArenaApp(
         }
     }
 
+    val friends by socialViewModel.friends.collectAsStateWithLifecycle()
+    val incomingRequests by socialViewModel.incomingRequests.collectAsStateWithLifecycle()
+    val outgoingRequests by socialViewModel.outgoingRequests.collectAsStateWithLifecycle()
+    val directChats by socialViewModel.directChats.collectAsStateWithLifecycle()
+    val groupChats by socialViewModel.groups.collectAsStateWithLifecycle()
+    val unreadChatCount by socialViewModel.unreadBadgeCount.collectAsStateWithLifecycle()
+    val activeConversation by socialViewModel.activeConversation.collectAsStateWithLifecycle()
+    val isUploadingSocial by socialViewModel.isUploading.collectAsStateWithLifecycle()
+    val incomingCalls by socialViewModel.incomingCalls.collectAsStateWithLifecycle()
+    val activeCallRoom by socialViewModel.activeCallRoom.collectAsStateWithLifecycle()
+    var pendingCallAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val micOk = grants[Manifest.permission.RECORD_AUDIO] == true
+        if (micOk) {
+            pendingCallAction?.invoke()
+        } else {
+            scope.launch { snackbarHostState.showSnackbar("কলের জন্য মাইক্রোফোন অনুমতি প্রয়োজন।") }
+        }
+        pendingCallAction = null
+    }
+
+    val launchWithCallPermissions: (Boolean, () -> Unit) -> Unit = { needCamera, action ->
+        val perms = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (needCamera) add(Manifest.permission.CAMERA)
+        }
+        val allGranted = perms.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+        if (allGranted) {
+            action()
+        } else {
+            pendingCallAction = action
+            callPermissionLauncher.launch(perms.toTypedArray())
+        }
+    }
+
     LaunchedEffect(currentUserId) {
         while (true) {
             viewModel.updatePresenceHeartbeat()
+            socialViewModel.socialRepository.syncPublicPresence(currentUserId)
             nowMillis = System.currentTimeMillis()
             delay(60_000L)
         }
@@ -339,6 +402,11 @@ private fun AuthenticatedArenaApp(
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+    LaunchedEffect(socialViewModel) {
+        socialViewModel.events.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
     }
@@ -649,6 +717,25 @@ private fun AuthenticatedArenaApp(
                     },
                     onBack = viewModel::closeSubScreen
                 )
+                SubScreen.Gifts -> GiftsScreen(
+                    giftBoxes = myGiftBoxes,
+                    freeTickets = myFreeTickets,
+                    isBusy = isBusy,
+                    onOpenGiftBox = viewModel::openGiftBox,
+                    onOpenRewards = { viewModel.openSubScreen(SubScreen.Rewards) },
+                    onBack = viewModel::closeSubScreen
+                )
+                SubScreen.Rewards -> RewardsScreen(
+                    profile = profile,
+                    settings = appSettings,
+                    missions = missions,
+                    claims = myMissionClaims,
+                    unopenedGiftCount = myGiftBoxes.count { !it.opened },
+                    isBusy = isBusy,
+                    onClaimMission = viewModel::claimMission,
+                    onOpenGifts = { viewModel.openSubScreen(SubScreen.Gifts) },
+                    onBack = viewModel::closeSubScreen
+                )
                 SubScreen.MissionsAndGifts -> MissionsAndGiftBoxScreen(
                     profile = profile,
                     settings = appSettings,
@@ -678,6 +765,9 @@ private fun AuthenticatedArenaApp(
                                 snackbarHostState.showSnackbar(msg)
                             }
                         }
+                        val groupReports by remember(socialViewModel) {
+                            socialViewModel.observeAllGroupReports()
+                        }.collectAsStateWithLifecycle(initialValue = emptyList())
                         AdminPanelScreen(
                             adminViewModel = adminViewModel,
                             adminProfile = profile,
@@ -685,6 +775,54 @@ private fun AuthenticatedArenaApp(
                             currentSettings = appSettings,
                             currentSpin = spinConfig,
                             currentTutorials = tutorialsConfig,
+                            groupReports = groupReports,
+                            onUpdateGroupReport = { report, status, note ->
+                                socialViewModel.updateGroupReport(report.id, status, note)
+                            },
+                            onOpenAdminHqChat = { memberUids ->
+                                socialViewModel.openConversation(
+                                    ActiveConversation.AdminRoom(
+                                        roomId = SocialIds.ADMIN_HQ_ROOM_ID,
+                                        roomTitle = "Admin HQ Group",
+                                        participantUids = memberUids,
+                                        isHq = true
+                                    )
+                                )
+                            },
+                            onStartAdminHqCall = { memberUids, callType ->
+                                val me = profile ?: return@AdminPanelScreen
+                                launchWithCallPermissions(callType == "VIDEO") {
+                                    socialViewModel.startCall(
+                                        me = me,
+                                        callType = callType,
+                                        scope = "ADMIN",
+                                        title = "Admin HQ Call",
+                                        targetUids = memberUids
+                                    )
+                                }
+                            },
+                            onOpenAdminDm = { adminMember ->
+                                socialViewModel.openConversation(
+                                    ActiveConversation.AdminRoom(
+                                        roomId = SocialIds.adminRoomId(currentUserId, adminMember.userId),
+                                        roomTitle = adminMember.displayName,
+                                        participantUids = listOf(currentUserId, adminMember.userId),
+                                        isHq = false
+                                    )
+                                )
+                            },
+                            onStartAdminCall = { adminMember, callType ->
+                                val me = profile ?: return@AdminPanelScreen
+                                launchWithCallPermissions(callType == "VIDEO") {
+                                    socialViewModel.startCall(
+                                        me = me,
+                                        callType = callType,
+                                        scope = "ADMIN",
+                                        title = adminMember.displayName,
+                                        targetUids = listOf(adminMember.userId)
+                                    )
+                                }
+                            },
                             onBack = viewModel::closeSubScreen,
                             onCopyMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                         )
@@ -711,6 +849,8 @@ private fun AuthenticatedArenaApp(
                 SubScreen.ProProfile -> ProPlayerProfileScreen(
                     profile = profile,
                     registrations = registrations,
+                    xpPerLevel = appSettings.xpPerLevel,
+                    levelUpRewardBdt = appSettings.levelUpRewardBdt,
                     onCopyMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                     onOpenAchievements = { viewModel.openSubScreen(SubScreen.Achievements) },
                     onOpenFairPlay = { viewModel.openSubScreen(SubScreen.FairPlayReport) },
@@ -800,7 +940,8 @@ private fun AuthenticatedArenaApp(
                     if (!useNavRail) {
                         BanglaMasterBottomBar(
                             selectedTab = selectedTab,
-                            onSelectTab = viewModel::selectTab
+                            onSelectTab = viewModel::selectTab,
+                            unreadChatCount = unreadChatCount
                         )
                     }
                 }
@@ -809,7 +950,8 @@ private fun AuthenticatedArenaApp(
                     if (useNavRail) {
                         BanglaMasterNavRail(
                             selectedTab = selectedTab,
-                            onSelectTab = viewModel::selectTab
+                            onSelectTab = viewModel::selectTab,
+                            unreadChatCount = unreadChatCount
                         )
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxSize()) {
@@ -841,7 +983,10 @@ private fun AuthenticatedArenaApp(
                                         onProProfileClick = { viewModel.openSubScreen(SubScreen.ProProfile) },
                                         onFairPlayClick = { viewModel.openSubScreen(SubScreen.FairPlayReport) },
                                         onTicketsClick = { viewModel.openSubScreen(SubScreen.SupportTickets) },
-                                        onMissionsClick = { viewModel.openSubScreen(SubScreen.MissionsAndGifts) },
+                                        onMissionsClick = { viewModel.openSubScreen(SubScreen.Rewards) },
+                                        onGiftsClick = { viewModel.openSubScreen(SubScreen.Gifts) },
+                                        onRewardsClick = { viewModel.openSubScreen(SubScreen.Rewards) },
+                                        unopenedGiftCount = myGiftBoxes.count { !it.opened },
                                         topBannerUrl = appSettings.topBannerUrl,
                                         topBannerLink = appSettings.topBannerLink,
                                         matchAutoDeleteMinutes = appSettings.matchAutoDeleteMinutes
@@ -853,6 +998,51 @@ private fun AuthenticatedArenaApp(
                                         },
                                         onCopyMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                                     )
+                                    AppTab.CHAT -> ChatHubScreen(
+                                        currentUserId = currentUserId,
+                                        myProfile = profile,
+                                        allPlayers = publicLeaderboard,
+                                        directChats = directChats,
+                                        friends = friends,
+                                        incomingRequests = incomingRequests,
+                                        outgoingRequests = outgoingRequests,
+                                        groups = groupChats,
+                                        bottomPadding = innerPadding,
+                                        onOpenDirect = { peerUid, peerName, peerPhoto ->
+                                            socialViewModel.openDirectWith(peerUid, peerName, peerPhoto)
+                                        },
+                                        onOpenGroup = { grp ->
+                                            socialViewModel.openConversation(ActiveConversation.Group(grp))
+                                        },
+                                        onVisitPlayer = { inspectedPlayer = it },
+                                        onSendFriendRequest = { target ->
+                                            profile?.let { socialViewModel.sendFriendRequest(it, target) }
+                                        },
+                                        onAcceptRequest = { req ->
+                                            profile?.let { socialViewModel.acceptFriendRequest(req, it) }
+                                        },
+                                        onDeclineRequest = { reqId -> socialViewModel.declineFriendRequest(reqId) },
+                                        onRemoveFriend = { fUid -> socialViewModel.removeFriend(fUid) },
+                                        onCreateGroup = { name, desc, members ->
+                                            profile?.let {
+                                                socialViewModel.createGroup(it, name, desc, members) { created ->
+                                                    socialViewModel.openConversation(ActiveConversation.Group(created))
+                                                }
+                                            }
+                                        },
+                                        onStartDirectCall = { peerUid, peerName, callType ->
+                                            val me = profile ?: return@ChatHubScreen
+                                            launchWithCallPermissions(callType == "VIDEO") {
+                                                socialViewModel.startCall(me, callType, "DIRECT", peerName, listOf(peerUid))
+                                            }
+                                        },
+                                        onStartGroupCall = { grp, callType ->
+                                            val me = profile ?: return@ChatHubScreen
+                                            launchWithCallPermissions(callType == "VIDEO") {
+                                                socialViewModel.startCall(me, callType, "GROUP", grp.name, grp.memberUids)
+                                            }
+                                        }
+                                    )
                                     AppTab.RESULTS -> ResultsScreen(
                                         onEmptyChipTap = { msg -> viewModel.showToast(msg) },
                                         onOpenSeasonalRanking = { viewModel.openSubScreen(SubScreen.SeasonalRanking) }
@@ -861,6 +1051,11 @@ private fun AuthenticatedArenaApp(
                                         profile = profile,
                                         isAdmin = isAdmin,
                                         referralBonus = appSettings.referralBonus,
+                                        xpPerLevel = appSettings.xpPerLevel,
+                                        levelUpRewardBdt = appSettings.levelUpRewardBdt,
+                                        unopenedGiftCount = myGiftBoxes.count { !it.opened },
+                                        allPlayers = publicLeaderboard,
+                                        isUploadingMedia = isUploadingSocial,
                                         bottomPadding = innerPadding,
                                         onToggleTheme = onSetDarkTheme,
                                         onToggleLanguage = onToggleLanguage,
@@ -883,7 +1078,15 @@ private fun AuthenticatedArenaApp(
                                         onSquadsClick = { viewModel.openSubScreen(SubScreen.TeamRecruitment) },
                                         onSeasonalRankingClick = { viewModel.openSubScreen(SubScreen.SeasonalRanking) },
                                         onFairPlayClick = { viewModel.openSubScreen(SubScreen.FairPlayReport) },
-                                        onTicketsClick = { viewModel.openSubScreen(SubScreen.SupportTickets) }
+                                        onTicketsClick = { viewModel.openSubScreen(SubScreen.SupportTickets) },
+                                        onGiftsClick = { viewModel.openSubScreen(SubScreen.Gifts) },
+                                        onRewardsClick = { viewModel.openSubScreen(SubScreen.Rewards) },
+                                        onUploadPhoto = { uri -> socialViewModel.uploadProfilePhoto(context, uri) },
+                                        onUploadBanner = { uri -> socialViewModel.uploadProfileBanner(context, uri) },
+                                        onUpdateStatus = { st -> socialViewModel.updateStatus(st) },
+                                        onUpdateBio = { bio -> socialViewModel.updateBio(bio) },
+                                        onCopyUserId = { id -> copyText("User ID", id) },
+                                        onVisitPlayer = { target -> inspectedPlayer = target }
                                     )
                                 }
                             }
@@ -911,10 +1114,35 @@ private fun AuthenticatedArenaApp(
             onDismiss = { viewModel.setNotificationsVisible(false) },
             onNotificationClick = { notif ->
                 viewModel.markNotificationRead(notif.id)
-                if (notif.category == "ROOM" || notif.tournamentId.isNotBlank()) {
-                    viewModel.setNotificationsVisible(false)
-                    viewModel.selectTab(AppTab.MY_MATCHES)
+                when {
+                    notif.category.equals("GIFT", ignoreCase = true) ||
+                        notif.title.contains("গিফট", ignoreCase = true) ||
+                        notif.body.contains("গিফট বক্স", ignoreCase = true) -> {
+                        viewModel.setNotificationsVisible(false)
+                        viewModel.openSubScreen(SubScreen.Gifts)
+                    }
+                    notif.category.equals("REWARD", ignoreCase = true) ||
+                        notif.category.equals("BADGE", ignoreCase = true) -> {
+                        viewModel.setNotificationsVisible(false)
+                        viewModel.openSubScreen(SubScreen.Rewards)
+                    }
+                    notif.category.equals("SPIN", ignoreCase = true) -> {
+                        viewModel.setNotificationsVisible(false)
+                        viewModel.openSubScreen(SubScreen.DailySpin)
+                    }
+                    notif.category == "ROOM" || notif.tournamentId.isNotBlank() -> {
+                        viewModel.setNotificationsVisible(false)
+                        viewModel.selectTab(AppTab.MY_MATCHES)
+                    }
                 }
+            },
+            onOpenGifts = {
+                viewModel.setNotificationsVisible(false)
+                viewModel.openSubScreen(SubScreen.Gifts)
+            },
+            onOpenRewards = {
+                viewModel.setNotificationsVisible(false)
+                viewModel.openSubScreen(SubScreen.Rewards)
             },
             onDeleteNotification = { notif -> viewModel.deleteNotification(notif.id) },
             onCopyText = copyText
@@ -922,9 +1150,138 @@ private fun AuthenticatedArenaApp(
     }
 
     inspectedPlayer?.let { target ->
+        val fState = when {
+            target.userId == currentUserId -> VisitFriendState.SELF
+            friends.any { (it.friendUid.ifBlank { it.userId }) == target.userId } -> VisitFriendState.FRIEND
+            incomingRequests.any { it.fromUid == target.userId } -> VisitFriendState.INCOMING_PENDING
+            outgoingRequests.any { it.toUid == target.userId } -> VisitFriendState.OUTGOING_PENDING
+            else -> VisitFriendState.NONE
+        }
+        val targetName = target.ign.ifBlank { target.displayName.ifBlank { "Player" } }
         PublicProfileSheet(
             player = target,
-            onDismiss = { inspectedPlayer = null }
+            friendState = fState,
+            xpPerLevel = appSettings.xpPerLevel,
+            levelUpRewardBdt = appSettings.levelUpRewardBdt,
+            onDismiss = { inspectedPlayer = null },
+            onAddFriend = {
+                profile?.let { socialViewModel.sendFriendRequest(it, target) }
+            },
+            onAcceptFriend = {
+                val req = incomingRequests.firstOrNull { it.fromUid == target.userId }
+                if (req != null && profile != null) socialViewModel.acceptFriendRequest(req, profile)
+            },
+            onMessage = {
+                inspectedPlayer = null
+                socialViewModel.openDirectWith(target.userId, targetName, target.photoUrl)
+            },
+            onAudioCall = {
+                val me = profile ?: return@PublicProfileSheet
+                inspectedPlayer = null
+                launchWithCallPermissions(false) {
+                    socialViewModel.startCall(me, "AUDIO", "DIRECT", targetName, listOf(target.userId))
+                }
+            },
+            onVideoCall = {
+                val me = profile ?: return@PublicProfileSheet
+                inspectedPlayer = null
+                launchWithCallPermissions(true) {
+                    socialViewModel.startCall(me, "VIDEO", "DIRECT", targetName, listOf(target.userId))
+                }
+            },
+            onReport = {
+                inspectedPlayer = null
+                viewModel.openSubScreen(SubScreen.FairPlayReport)
+            },
+            onCopyId = { id -> copyText("User ID", id) }
+        )
+    }
+
+    // Active 1-on-1 / Group / Admin HQ Conversation Overlay
+    val currentConv = activeConversation
+    if (currentConv != null && profile != null) {
+        val convMessages by remember(currentConv) {
+            socialViewModel.observeMessages(currentConv)
+        }.collectAsStateWithLifecycle(initialValue = emptyList())
+        UnifiedConversationScreen(
+            conversation = currentConv,
+            messages = convMessages,
+            myProfile = profile,
+            friends = friends,
+            isUploading = isUploadingSocial,
+            onBack = socialViewModel::closeConversation,
+            onSendText = { txt -> socialViewModel.sendTextMessage(currentConv, profile, txt) },
+            onSendPhoto = { uri -> socialViewModel.sendPhotoMessage(context, currentConv, profile, uri) },
+            onSendVideo = { uri -> socialViewModel.sendVideoMessage(context, currentConv, profile, uri) },
+            onSendVoice = { file, dur -> socialViewModel.sendVoiceMessage(currentConv, profile, file, dur) },
+            onSendDocument = { uri -> socialViewModel.sendDocumentMessage(context, currentConv, profile, uri) },
+            onStartAudioCall = {
+                val targetUids = when (currentConv) {
+                    is ActiveConversation.Direct -> listOf(currentConv.peerUid)
+                    is ActiveConversation.Group -> currentConv.group.memberUids
+                    is ActiveConversation.AdminRoom -> currentConv.participantUids
+                }
+                val callScope = when (currentConv) {
+                    is ActiveConversation.Direct -> "DIRECT"
+                    is ActiveConversation.Group -> "GROUP"
+                    is ActiveConversation.AdminRoom -> "ADMIN"
+                }
+                launchWithCallPermissions(false) {
+                    socialViewModel.startCall(profile, "AUDIO", callScope, currentConv.title, targetUids)
+                }
+            },
+            onStartVideoCall = {
+                val targetUids = when (currentConv) {
+                    is ActiveConversation.Direct -> listOf(currentConv.peerUid)
+                    is ActiveConversation.Group -> currentConv.group.memberUids
+                    is ActiveConversation.AdminRoom -> currentConv.participantUids
+                }
+                val callScope = when (currentConv) {
+                    is ActiveConversation.Direct -> "DIRECT"
+                    is ActiveConversation.Group -> "GROUP"
+                    is ActiveConversation.AdminRoom -> "ADMIN"
+                }
+                launchWithCallPermissions(true) {
+                    socialViewModel.startCall(profile, "VIDEO", callScope, currentConv.title, targetUids)
+                }
+            },
+            onReportGroupMessage = { report -> socialViewModel.submitGroupReport(report) },
+            onAddMemberToGroup = { uid, name ->
+                if (currentConv is ActiveConversation.Group) {
+                    socialViewModel.addMemberToGroup(currentConv.group.id, uid, name)
+                }
+            },
+            onLeaveGroup = {
+                if (currentConv is ActiveConversation.Group) {
+                    socialViewModel.leaveGroup(currentConv.group.id)
+                }
+            },
+            onToast = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+        )
+    }
+
+    // Global Incoming Call Overlay (when no active call is open)
+    val nextIncoming = incomingCalls.firstOrNull()
+    if (activeCallRoom == null && nextIncoming != null) {
+        IncomingCallOverlay(
+            call = nextIncoming,
+            onAccept = {
+                launchWithCallPermissions(nextIncoming.callType == "VIDEO") {
+                    socialViewModel.acceptIncomingCall(nextIncoming)
+                }
+            },
+            onDecline = { socialViewModel.declineIncomingCall(nextIncoming) }
+        )
+    }
+
+    // Full-Bleed Active WebRTC Call Screen (with Video Grid & Screen Sharing)
+    activeCallRoom?.let { room ->
+        ActiveCallScreen(
+            callRoom = room,
+            myUid = currentUserId,
+            socialRepository = socialViewModel.socialRepository,
+            onHangUp = socialViewModel::leaveOrEndActiveCall,
+            onRemoteEnded = socialViewModel::setActiveCallEndedLocally
         )
     }
 }

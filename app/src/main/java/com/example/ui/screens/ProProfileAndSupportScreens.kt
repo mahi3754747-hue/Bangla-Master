@@ -83,6 +83,8 @@ import com.example.ui.theme.DisplayFontFamily
 fun ProPlayerProfileScreen(
     profile: UserProfile?,
     registrations: List<MatchRegistration>,
+    xpPerLevel: Long = 250L,
+    levelUpRewardBdt: Long = 10L,
     onCopyMessage: (String) -> Unit,
     onOpenAchievements: () -> Unit,
     onOpenFairPlay: () -> Unit,
@@ -168,6 +170,14 @@ fun ProPlayerProfileScreen(
                                     color = BrandGold,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                com.example.ui.components.FreeFireLevelBadge(
+                                    level = (profile?.level ?: 1L).coerceAtLeast(1L),
+                                    xp = profile?.xp ?: 0L,
+                                    xpPerLevel = xpPerLevel,
+                                    levelUpRewardBdt = levelUpRewardBdt,
+                                    showXpHint = true
                                 )
                             }
                         }

@@ -714,7 +714,10 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     require(tSnap.exists() && tSnap.getBoolean("used") != true) {
                         "এই ফ্রি ম্যাচ টিকেটটি ব্যবহার করা হয়েছে বা পাওয়া যায়নি।"
                     }
-                    txn.update(ticketRef, mapOf("used" to true))
+                    val tMatchId = tSnap.getString("matchId").orEmpty()
+                    require(tMatchId.isBlank() || tMatchId == tournament.id) {
+                        "এই টিকেটটি অন্য একটি ম্যাচের জন্য প্রযোজ্য।"
+                    }
                 }
 
                 val userSnap = txn.get(userRef)
@@ -726,6 +729,10 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                 }
 
                 val matchSnap = txn.get(matchRef)
+                // All reads are now finished — safe to perform writes.
+                if (ticketRef != null) {
+                    txn.update(ticketRef, mapOf("used" to true))
+                }
                 if (matchSnap.exists()) {
                     val curFilled = matchSnap.getLong("filledSlots") ?: 0L
                     val maxSlots = matchSnap.getLong("totalSlots") ?: tournament.totalSlots.toLong()

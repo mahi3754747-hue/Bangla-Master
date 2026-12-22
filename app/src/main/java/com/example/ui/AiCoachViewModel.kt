@@ -4,7 +4,9 @@ import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.appCheckCooldownRemainingSeconds
 import com.example.getAppCheckDiagnostic
+import com.example.isAppCheckRateLimited
 import com.example.tryRefreshAppCheckTokenAsync
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -272,7 +274,11 @@ class AiCoachViewModel : ViewModel() {
                     executeChat()
                 } catch (firstErr: Exception) {
                     val rawFirst = firstErr.localizedMessage.orEmpty()
-                    if (rawFirst.contains("app check", ignoreCase = true) || rawFirst.contains("403")) {
+                    val isAppCheckErr = rawFirst.contains("app check", ignoreCase = true) ||
+                        rawFirst.contains("403") ||
+                        rawFirst.contains("attestation", ignoreCase = true)
+                    if (isAppCheckErr && !isAppCheckRateLimited() && !rawFirst.contains("too many attempts", ignoreCase = true)) {
+                        // First try cached token; AppCheckHelper internally enforces cooldown before forcing refresh.
                         val refreshed = suspendCancellableCoroutine<Boolean> { cont ->
                             tryRefreshAppCheckTokenAsync(forceRefresh = true) { ok, _ ->
                                 if (cont.isActive) cont.resume(ok)
@@ -310,10 +316,22 @@ class AiCoachViewModel : ViewModel() {
             } catch (e: Exception) {
                 Log.e(TAG, "Firebase AI generation failed", e)
                 val raw = e.localizedMessage.orEmpty()
-                val msg = if (raw.contains("app check", ignoreCase = true) || raw.contains("403")) {
-                    "AI চালু করতে App Check যাচাই ব্যর্থ হয়েছে।\nস্ট্যাটাস: ${getAppCheckDiagnostic()}\n\nসমাধান:\n১) এই APK-এর SHA-1 কী Firebase Console-এ যোগ করুন।\n২) Firebase Console → App Check-এ reCAPTCHA Enterprise (com.aistudio.banglamaster.kqzvpr) চালু করুন।"
-                } else {
-                    raw.ifBlank { "AI কানেকশন সমস্যা হয়েছে। ইন্টারনেট চেক করে আবার চেষ্টা করুন।" }
+                val diag = getAppCheckDiagnostic()
+                val isRateLimited = isAppCheckRateLimited() ||
+                    raw.contains("too many attempts", ignoreCase = true) ||
+                    diag.contains("too many attempts", ignoreCase = true) ||
+                    diag.contains("Rate limited", ignoreCase = true)
+                val msg = when {
+                    isRateLimited -> {
+                        val waitSec = appCheckCooldownRemainingSeconds().coerceAtLeast(30)
+                        "অনেকবার চেষ্টা করার কারণে Firebase App Check সাময়িকভাবে বিরতি দিয়েছে।\nদয়া করে প্রায় $waitSec সেকেন্ড অপেক্ষা করে আবার প্রশ্ন পাঠান।\n\nস্ট্যাটাস: $diag"
+                    }
+                    raw.contains("app check", ignoreCase = true) || raw.contains("403") -> {
+                        "AI চালু করতে App Check যাচাই ব্যর্থ হয়েছে।\nস্ট্যাটাস: $diag\n\nসমাধান:\n১) এই APK-এর SHA-1 ও SHA-256 কী Firebase Console-এ যোগ করুন।\n২) Firebase Console → App Check-এ reCAPTCHA Enterprise (com.aistudio.banglamaster.kqzvpr) চালু রাখুন।"
+                    }
+                    else -> {
+                        raw.ifBlank { "AI কানেকশন সমস্যা হয়েছে। ইন্টারনেট চেক করে আবার চেষ্টা করুন।" }
+                    }
                 }
                 _genState.value = AiGenState.Error(msg)
             }

@@ -93,6 +93,9 @@ fun HomeScreen(
     onFairPlayClick: () -> Unit = {},
     onTicketsClick: () -> Unit = {},
     onMissionsClick: () -> Unit = {},
+    onGiftsClick: () -> Unit = {},
+    onRewardsClick: () -> Unit = {},
+    unopenedGiftCount: Int = 0,
     topBannerUrl: String = "",
     topBannerLink: String = "",
     matchAutoDeleteMinutes: Long = 5L
@@ -409,9 +412,19 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AssistChip(
-                    onClick = onMissionsClick,
-                    label = { Text(tr(lang, "Missions & Gifts", "মিশন ও গিফট"), fontWeight = FontWeight.SemiBold) },
-                    leadingIcon = { Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = BrandGold, modifier = Modifier.size(18.dp)) }
+                    onClick = onGiftsClick,
+                    label = {
+                        val badge = if (unopenedGiftCount > 0) " ($unopenedGiftCount)" else ""
+                        Text(tr(lang, "Gift$badge", "গিফট$badge"), fontWeight = FontWeight.Bold)
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = Color(0xFFEC4899), modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.testTag("home_gifts_chip")
+                )
+                AssistChip(
+                    onClick = onRewardsClick,
+                    label = { Text(tr(lang, "Reward", "রিওয়ার্ড"), fontWeight = FontWeight.Bold) },
+                    leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = BrandViolet, modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.testTag("home_rewards_chip")
                 )
                 AssistChip(
                     onClick = onSeasonalRankingClick,

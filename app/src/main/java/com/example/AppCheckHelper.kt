@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
@@ -15,10 +16,27 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
+// Prevent hammering Firebase App Check / reCAPTCHA Enterprise and triggering "Too many attempts."
+private const val MIN_FORCE_REFRESH_INTERVAL_MS = 60_000L
+private const val RATE_LIMIT_BACKOFF_MS = 90_000L
+
 @Volatile
 private var lastAppCheckDiagnostic: String = "Not initialized"
 
+@Volatile
+private var lastForceRefreshElapsedMs: Long = 0L
+
+@Volatile
+private var rateLimitedUntilElapsedMs: Long = 0L
+
 fun getAppCheckDiagnostic(): String = lastAppCheckDiagnostic
+
+fun isAppCheckRateLimited(): Boolean = SystemClock.elapsedRealtime() < rateLimitedUntilElapsedMs
+
+fun appCheckCooldownRemainingSeconds(): Int {
+    val remMs = rateLimitedUntilElapsedMs - SystemClock.elapsedRealtime()
+    return if (remMs <= 0L) 0 else ((remMs + 999L) / 1000L).toInt()
+}
 
 fun isFirebaseReady(context: Context): Boolean = try {
     val appCtx = context.applicationContext
@@ -67,33 +85,22 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             Log.d(TAG, lastAppCheckDiagnostic)
         } else {
             val siteKey = runCatching {
-                appContext.getString(R.string.recaptcha_site_key)
-            }.getOrNull()?.takeIf { it.isNotBlank() } ?: run {
                 val resId = appContext.resources.getIdentifier(
                     RECAPTCHA_SITE_KEY_RES,
                     "string",
                     appContext.packageName
                 )
                 if (resId != 0) appContext.getString(resId).takeIf { it.isNotBlank() } else null
-            }
+            }.getOrNull()
 
             if (siteKey != null) {
                 appCheck.installAppCheckProviderFactory(
                     RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                 )
+                // Let the SDK manage token refresh lazily on demand so startup never triggers throttling.
                 appCheck.setTokenAutoRefreshEnabled(true)
-                lastAppCheckDiagnostic = "reCAPTCHA App Check installed"
-                Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
-                // Warm up token asynchronously so first AI Coach message has a valid attestation token.
-                appCheck.getAppCheckToken(false)
-                    .addOnSuccessListener {
-                        lastAppCheckDiagnostic = "reCAPTCHA App Check token ready"
-                        Log.d(TAG, lastAppCheckDiagnostic)
-                    }
-                    .addOnFailureListener { err ->
-                        lastAppCheckDiagnostic = "reCAPTCHA token error: ${err.localizedMessage ?: err.javaClass.simpleName}"
-                        Log.e(TAG, lastAppCheckDiagnostic, err)
-                    }
+                lastAppCheckDiagnostic = "reCAPTCHA App Check active"
+                Log.d(TAG, "RecaptchaAppCheckProviderFactory installed cleanly.")
             } else {
                 lastAppCheckDiagnostic = "recaptcha_site_key missing in release build"
                 Log.e(TAG, lastAppCheckDiagnostic)
@@ -106,20 +113,40 @@ fun configureAppCheck(context: Context, intent: Intent?) {
 }
 
 /**
- * Attempts to obtain or force-refresh the current Firebase App Check token before retrying AI requests.
- * Returns true if a non-empty token was obtained.
+ * Safely fetches the cached Firebase App Check token first, and only force-refreshes once per cooldown
+ * window to avoid triggering reCAPTCHA / App Check "Too many attempts." rate-limit lockouts.
  */
-fun tryRefreshAppCheckTokenAsync(forceRefresh: Boolean = true, onDone: (Boolean, String) -> Unit) {
+fun tryRefreshAppCheckTokenAsync(forceRefresh: Boolean = false, onDone: (Boolean, String) -> Unit) {
     try {
+        val now = SystemClock.elapsedRealtime()
+        if (now < rateLimitedUntilElapsedMs) {
+            val sec = appCheckCooldownRemainingSeconds()
+            lastAppCheckDiagnostic = "Rate limited (wait ${sec}s)"
+            onDone(false, lastAppCheckDiagnostic)
+            return
+        }
+
+        val shouldForce = forceRefresh && (now - lastForceRefreshElapsedMs >= MIN_FORCE_REFRESH_INTERVAL_MS)
+        if (shouldForce) {
+            lastForceRefreshElapsedMs = now
+        }
+
         val appCheck = FirebaseAppCheck.getInstance()
-        appCheck.getAppCheckToken(forceRefresh)
+        appCheck.getAppCheckToken(shouldForce)
             .addOnSuccessListener { result ->
                 val ok = result.token.isNotBlank()
-                lastAppCheckDiagnostic = if (ok) "App Check token refreshed" else "App Check token empty"
+                lastAppCheckDiagnostic = if (ok) "App Check token ready" else "App Check token empty"
+                if (ok) rateLimitedUntilElapsedMs = 0L
                 onDone(ok, lastAppCheckDiagnostic)
             }
             .addOnFailureListener { err ->
                 val msg = err.localizedMessage ?: err.javaClass.simpleName
+                if (msg.contains("too many attempts", ignoreCase = true) ||
+                    msg.contains("quota", ignoreCase = true) ||
+                    msg.contains("429")
+                ) {
+                    rateLimitedUntilElapsedMs = SystemClock.elapsedRealtime() + RATE_LIMIT_BACKOFF_MS
+                }
                 lastAppCheckDiagnostic = "App Check token failed: $msg"
                 Log.w(TAG, lastAppCheckDiagnostic, err)
                 onDone(false, msg)
@@ -130,4 +157,3 @@ fun tryRefreshAppCheckTokenAsync(forceRefresh: Boolean = true, onDone: (Boolean,
         onDone(false, msg)
     }
 }
-

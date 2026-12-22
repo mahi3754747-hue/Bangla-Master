@@ -151,7 +151,7 @@ service cloud.firestore {
       return data.userId == userId &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
         data.body is string && data.body.size() >= 1 && data.body.size() <= 300 &&
-        data.category in ['ROOM', 'MATCH', 'WALLET', 'PROMO', 'BADGE', 'SUPPORT', 'SPIN'] &&
+        data.category in ['ROOM', 'MATCH', 'WALLET', 'PROMO', 'BADGE', 'SUPPORT', 'SPIN', 'GIFT', 'REWARD'] &&
         (!('roomId' in data) || (data.roomId is string && data.roomId.size() <= 40)) &&
         (!('roomPassword' in data) || (data.roomPassword is string && data.roomPassword.size() <= 40)) &&
         (!('tournamentId' in data) || (data.tournamentId is string && data.tournamentId.size() <= 100)) &&
@@ -244,11 +244,23 @@ service cloud.firestore {
         (!('earnedTitles' in data) || (data.earnedTitles is list && data.earnedTitles.size() <= 20)) &&
         (!('level' in data) || (data.level is int && data.level >= 1 && data.level <= 10000)) &&
         (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 100000)) &&
+        (!('lastActiveAtMillis' in data) || (data.lastActiveAtMillis is int && data.lastActiveAtMillis >= 0)) &&
         (!('badges' in data) || (data.badges is list && data.badges.size() <= 12)) &&
         data.totalMatches is int && data.totalMatches >= 0 && data.totalMatches <= 100000 &&
         data.totalKills is int && data.totalKills >= 0 && data.totalKills <= 1000000 &&
         data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 100000 &&
         data.totalEarnings is int && data.totalEarnings >= 0 && data.totalEarnings <= 10000000;
+    }
+
+    function isValidChatMessage(data) {
+      return data.senderUid == request.auth.uid &&
+        data.text is string && data.text.size() <= 1000 &&
+        (!('mediaType' in data) || data.mediaType in ['TEXT', 'PHOTO', 'VIDEO', 'VOICE', 'DOCUMENT']) &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 250000)) &&
+        (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 120)) &&
+        (!('fileSizeBytes' in data) || (data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 30000000)) &&
+        (!('mediaDurationSec' in data) || (data.mediaDurationSec is int && data.mediaDurationSec >= 0 && data.mediaDurationSec <= 600)) &&
+        isValidTimestamp(data.createdAt);
     }
 
     // --- /appConfig/{docId} ---
@@ -436,11 +448,153 @@ service cloud.firestore {
           incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 1000 &&
           incoming().senderRole in ['PLAYER', 'ADMIN'] &&
           (incoming().senderRole == 'PLAYER' || isAdmin()) &&
-          (!('mediaType' in incoming()) || incoming().mediaType in ['TEXT', 'PHOTO', 'VIDEO', 'VOICE']) &&
+          (!('mediaType' in incoming()) || incoming().mediaType in ['TEXT', 'PHOTO', 'VIDEO', 'VOICE', 'DOCUMENT']) &&
           (!('mediaUrl' in incoming()) || (incoming().mediaUrl is string && incoming().mediaUrl.size() <= 250000)) &&
           (!('mediaDurationSec' in incoming()) || (incoming().mediaDurationSec is int && incoming().mediaDurationSec >= 0 && incoming().mediaDurationSec <= 600)) &&
           isValidTimestamp(incoming().createdAt);
         allow update, delete: if false;
+      }
+    }
+
+    // --- /friendRequests/{reqId} ---
+    match /friendRequests/{reqId} {
+      allow get: if isSignedIn() && (isAdmin() || resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        incoming().fromUid == request.auth.uid &&
+        incoming().toUid is string && incoming().toUid != request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        (resource.data.toUid == request.auth.uid && incoming().status in ['ACCEPTED', 'DECLINED']) ||
+        (resource.data.fromUid == request.auth.uid && incoming().status == 'PENDING')
+      );
+      allow delete: if isSignedIn() && (isAdmin() || resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+    }
+
+    // --- /directChats/{chatId} (1-on-1 Player Direct Messaging) ---
+    match /directChats/{chatId} {
+      allow get, list: if isSignedIn() && (isAdmin() || request.auth.uid in resource.data.memberUids);
+      allow create: if isSignedIn() &&
+        request.auth.uid in incoming().memberUids &&
+        incoming().memberUids is list && incoming().memberUids.size() == 2 &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isSignedIn() &&
+        request.auth.uid in existing().memberUids &&
+        request.auth.uid in incoming().memberUids &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() && (
+          isAdmin() ||
+          request.auth.uid in get(/databases/$(database)/documents/directChats/$(chatId)).data.memberUids
+        );
+        allow create: if isSignedIn() &&
+          request.auth.uid in get(/databases/$(database)/documents/directChats/$(chatId)).data.memberUids &&
+          isValidChatMessage(incoming());
+        allow update, delete: if false;
+      }
+    }
+
+    // --- /groupChats/{groupId} (Squad & Player Groups) ---
+    match /groupChats/{groupId} {
+      allow get, list: if isSignedIn() && (isAdmin() || request.auth.uid in resource.data.memberUids);
+      allow create: if isSignedIn() &&
+        incoming().ownerUid == request.auth.uid &&
+        request.auth.uid in incoming().memberUids &&
+        incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 60 &&
+        incoming().memberUids is list && incoming().memberUids.size() <= 50 &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        request.auth.uid in existing().memberUids
+      ) && isValidTimestamp(incoming().updatedAt);
+      allow delete: if isSignedIn() && (isAdmin() || resource.data.ownerUid == request.auth.uid);
+
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() && (
+          isAdmin() ||
+          request.auth.uid in get(/databases/$(database)/documents/groupChats/$(groupId)).data.memberUids
+        );
+        allow create: if isSignedIn() &&
+          request.auth.uid in get(/databases/$(database)/documents/groupChats/$(groupId)).data.memberUids &&
+          isValidChatMessage(incoming());
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // --- /groupReports/{reportId} (Group Spam / Abuse Reports for Admin Review) ---
+    match /groupReports/{reportId} {
+      allow get, list: if isSignedIn() && (isAdmin() || resource.data.reporterUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        incoming().reporterUid == request.auth.uid &&
+        incoming().groupId is string && incoming().groupId.size() >= 1 &&
+        incoming().status == 'OPEN' &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin();
+    }
+
+    // --- /adminChats/{roomId} (STRICTLY ADMIN-ONLY HQ Group & 1-on-1 Admin DMs) ---
+    match /adminChats/{roomId} {
+      allow get, list, create, update: if isAdmin();
+      allow delete: if isOwnerAdmin();
+
+      match /messages/{messageId} {
+        allow get, list: if isAdmin();
+        allow create: if isAdmin() && isValidChatMessage(incoming());
+        allow update, delete: if false;
+      }
+    }
+
+    // --- /callRooms/{callId} (WebRTC Signaling via Firestore) ---
+    match /callRooms/{callId} {
+      allow get, list: if isSignedIn() && (
+        request.auth.uid in resource.data.participantUids ||
+        (resource.data.scope == 'ADMIN' && isAdmin())
+      );
+      allow create: if isSignedIn() &&
+        incoming().callerUid == request.auth.uid &&
+        incoming().callType in ['AUDIO', 'VIDEO'] &&
+        incoming().scope in ['DIRECT', 'GROUP', 'ADMIN'] &&
+        (incoming().scope != 'ADMIN' || isAdmin()) &&
+        incoming().participantUids is list && incoming().participantUids.size() <= 12 &&
+        request.auth.uid in incoming().participantUids &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isSignedIn() && (
+        request.auth.uid in existing().participantUids ||
+        (existing().scope == 'ADMIN' && isAdmin())
+      ) && isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin();
+
+      match /offers/{offerId} {
+        allow get, list, create, update: if isSignedIn() && (
+          request.auth.uid in get(/databases/$(database)/documents/callRooms/$(callId)).data.participantUids ||
+          isAdmin()
+        );
+        allow delete: if isAdmin();
+      }
+      match /answers/{answerId} {
+        allow get, list, create, update: if isSignedIn() && (
+          request.auth.uid in get(/databases/$(database)/documents/callRooms/$(callId)).data.participantUids ||
+          isAdmin()
+        );
+        allow delete: if isAdmin();
+      }
+      match /iceCandidates/{candId} {
+        allow get, list, create: if isSignedIn() && (
+          request.auth.uid in get(/databases/$(database)/documents/callRooms/$(callId)).data.participantUids ||
+          isAdmin()
+        );
+        allow delete: if isAdmin();
       }
     }
 
@@ -721,6 +875,12 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rewardAmount', 'updatedAt']);
 
         allow delete: if isOwner(userId) && isValidId(promoId);
+      }
+
+      // --- /users/{userId}/friends/{friendUid} ---
+      match /friends/{friendUid} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create, update, delete: if isOwner(userId) || (isSignedIn() && request.auth.uid == friendUid) || isAdmin();
       }
     }
   }

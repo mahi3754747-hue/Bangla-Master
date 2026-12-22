@@ -139,6 +139,7 @@ data class PublicLeaderboardDoc(
     val level: Long = 1L,
     val equippedTitle: String = "",
     val earnedTitles: List<String> = emptyList(),
+    val lastActiveAtMillis: Long = 0L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 

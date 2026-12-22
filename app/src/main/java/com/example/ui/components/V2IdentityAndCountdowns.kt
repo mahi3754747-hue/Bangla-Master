@@ -1,13 +1,21 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,8 +33,12 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,11 +46,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -309,3 +327,210 @@ fun AnimatedSuspendCountdownCard(
         }
     }
 }
+
+/**
+ * Free Fire-style glowing animated Level badge (`LVL X`).
+ * Supports BOTH tap and press-and-hold (`combinedClickable`) to pop open the player's XP & next-level card.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FreeFireLevelBadge(
+    level: Long,
+    xp: Long,
+    xpPerLevel: Long = 250L,
+    levelUpRewardBdt: Long = 10L,
+    showXpHint: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val safeLevel = level.coerceAtLeast(1L)
+    val safeStep = xpPerLevel.coerceAtLeast(50L)
+    val knownXp = if (xp > 0L) xp else ((safeLevel - 1L) * safeStep)
+    val xpInLevel = PlayerProgressionUtils.xpIntoCurrentLevel(knownXp, safeStep)
+    val xpNeeded = (safeStep - xpInLevel).coerceAtLeast(0L)
+    val hasExactXp = xp > 0L || safeLevel == 1L
+    var showPopup by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+
+    val inf = rememberInfiniteTransition(label = "ff_lvl_$safeLevel")
+    val shimmer by inf.animateFloat(
+        initialValue = -1f,
+        targetValue = 2.2f,
+        animationSpec = infiniteRepeatable(tween(2100, easing = LinearEasing), RepeatMode.Restart),
+        label = "lvl_shimmer"
+    )
+    val pulse by inf.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(tween(1300), RepeatMode.Reverse),
+        label = "lvl_pulse"
+    )
+
+    val (gradColors, borderCol) = when {
+        safeLevel >= 50L -> listOf(Color(0xFFDC2626), Color(0xFFF59E0B), Color(0xFF9333EA)) to Color(0xFFFDE047)
+        safeLevel >= 25L -> listOf(Color(0xFF7C3AED), Color(0xFFEC4899), Color(0xFFF59E0B)) to Color(0xFFFBCFE8)
+        safeLevel >= 10L -> listOf(Color(0xFF1D4ED8), Color(0xFF06B6D4), Color(0xFF10B981)) to Color(0xFF67E8F9)
+        else -> listOf(Color(0xFF0F172A), Color(0xFF1E40AF), Color(0xFFF59E0B)) to Color(0xFFFDE68A)
+    }
+
+    val badgeBrush = Brush.linearGradient(
+        colors = listOf(gradColors[0], gradColors[1], gradColors[2], gradColors[0]),
+        start = Offset(shimmer * 60f, 0f),
+        end = Offset(shimmer * 60f + 90f, 40f)
+    )
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color.Transparent,
+        shadowElevation = 5.dp,
+        modifier = modifier
+            .scale(pulse)
+            .clip(RoundedCornerShape(10.dp))
+            .combinedClickable(
+                onClick = { showPopup = true },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    showPopup = true
+                }
+            )
+            .testTag("free_fire_level_badge_$safeLevel")
+    ) {
+        Row(
+            modifier = Modifier
+                .background(badgeBrush)
+                .border(1.5.dp, borderCol, RoundedCornerShape(10.dp))
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Shield,
+                contentDescription = "Level $safeLevel",
+                tint = borderCol,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = "LVL $safeLevel",
+                fontFamily = DisplayFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 11.5.sp,
+                letterSpacing = 0.7.sp,
+                color = Color.White
+            )
+            if (showXpHint) {
+                Text(
+                    text = "XP",
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = borderCol
+                )
+            }
+        }
+    }
+
+    if (showPopup) {
+        val rawPct = if (hasExactXp) (xpInLevel.toFloat() / safeStep.toFloat()).coerceIn(0f, 1f) else 0.08f
+        val animPct by animateFloatAsState(
+            targetValue = rawPct,
+            animationSpec = tween(650),
+            label = "popup_xp_bar"
+        )
+        Dialog(onDismissRequest = { showPopup = false }) {
+            AnimatedVisibility(visible = true, enter = fadeIn() + scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy))) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color(0xFF0F172A),
+                    shadowElevation = 14.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(2.dp, borderCol, RoundedCornerShape(24.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(66.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(badgeBrush)
+                                .border(2.dp, borderCol, RoundedCornerShape(18.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("LVL", fontSize = 10.sp, color = borderCol, fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    "$safeLevel",
+                                    fontFamily = DisplayFontFamily,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Player Level $safeLevel",
+                            fontFamily = DisplayFontFamily,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                        if (hasExactXp) {
+                            Text(
+                                text = "মোট XP: $knownXp  •  বর্তমান লেভেল: $xpInLevel / $safeStep XP",
+                                fontSize = 12.5.sp,
+                                color = Color(0xFFE2E8F0),
+                                textAlign = TextAlign.Center
+                            )
+                            LinearProgressIndicator(
+                                progress = { animPct },
+                                color = BrandGold,
+                                trackColor = Color.White.copy(alpha = 0.2f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = BrandTeal.copy(alpha = 0.16f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Level ${safeLevel + 1}-এ উঠতে আর $xpNeeded XP দরকার!\nলেভেল-আপ রিওয়ার্ড: +৳$levelUpRewardBdt",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF86EFAC),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "বর্তমান লেভেল: LVL $safeLevel (প্রতি লেভেলে $safeStep XP)",
+                                fontSize = 13.sp,
+                                color = Color(0xFFE2E8F0),
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "ম্যাচ খেলে ও কিল করে XP বাড়ান!",
+                                fontSize = 12.sp,
+                                color = BrandGold,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Button(
+                            onClick = { showPopup = false },
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Text("ঠিক আছে", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

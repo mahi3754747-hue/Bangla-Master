@@ -105,6 +105,49 @@ object MediaStorageRepository {
         }
     }
 
+    private const val MAX_DOC_BYTES = 15 * 1024 * 1024L // 15 MB
+
+    data class UploadedDocument(
+        val url: String,
+        val fileName: String,
+        val sizeBytes: Long
+    )
+
+    suspend fun uploadDocument(
+        context: Context,
+        uri: Uri,
+        folder: String
+    ): Result<UploadedDocument> = withContext(Dispatchers.IO) {
+        runCatching {
+            val resolver = context.contentResolver
+            var displayName = "document_${System.currentTimeMillis()}"
+            var sizeBytes = 0L
+            resolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                    if (nameIdx >= 0) cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                    if (sizeIdx >= 0) sizeBytes = cursor.getLong(sizeIdx)
+                }
+            }
+            if (sizeBytes <= 0L) {
+                sizeBytes = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
+            }
+            require(sizeBytes <= MAX_DOC_BYTES) { "ডকুমেন্ট সাইজ ১৫ MB-এর কম হতে হবে।" }
+            val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80)
+            val ref = Firebase.storage.reference.child("$folder/${UUID.randomUUID()}_$safeName")
+            ref.putFile(uri).await()
+            val url = ref.downloadUrl.await().toString()
+            UploadedDocument(url = url, fileName = displayName.take(100), sizeBytes = sizeBytes)
+        }.recoverCatching { err ->
+            Log.e(TAG, "Firebase Storage document upload failed", err)
+            if (err is IllegalArgumentException) throw err
+            throw IllegalStateException(
+                "ডকুমেন্ট পাঠানোর জন্য Firebase Console-এ Firebase Storage চালু করুন।"
+            )
+        }
+    }
+
     private fun compressImageToJpeg(context: Context, uri: Uri, maxDimension: Int): ByteArray? {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

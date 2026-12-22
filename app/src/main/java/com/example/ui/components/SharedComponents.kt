@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Home
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.HeadsetMic
 import androidx.compose.material.icons.rounded.Home
@@ -208,13 +210,14 @@ fun BanglaMasterTopBar(
 }
 
 /**
- * 4-Tab Frosted Glass Bottom Bar matching XEB TOUR reference screenshots:
- * HOME | MY MATCHES | RESULT | PROFILE
+ * 5-Tab Frosted Glass Bottom Bar:
+ * HOME | MATCHES | CHAT | RESULT | PROFILE
  */
 @Composable
 fun BanglaMasterBottomBar(
     selectedTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
+    unreadChatCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalBmIsDark.current
@@ -264,6 +267,7 @@ fun BanglaMasterBottomBar(
                     val icon = when (tab) {
                         AppTab.HOME -> if (active) Icons.Rounded.Home else Icons.Outlined.Home
                         AppTab.MY_MATCHES -> if (active) Icons.Rounded.CalendarMonth else Icons.Outlined.CalendarMonth
+                        AppTab.CHAT -> if (active) Icons.Rounded.ChatBubble else Icons.Outlined.ChatBubbleOutline
                         AppTab.RESULTS -> if (active) Icons.Rounded.BarChart else Icons.Outlined.BarChart
                         AppTab.PROFILE -> if (active) Icons.Rounded.Person else Icons.Outlined.Person
                     }
@@ -284,7 +288,7 @@ fun BanglaMasterBottomBar(
                                     if (active) BrandBlue.copy(alpha = if (isDark) 0.24f else 0.14f)
                                     else Color.Transparent
                                 )
-                                .padding(horizontal = 16.dp, vertical = 5.dp),
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -293,11 +297,29 @@ fun BanglaMasterBottomBar(
                                 tint = tint,
                                 modifier = Modifier.size(21.dp)
                             )
+                            if (tab == AppTab.CHAT && unreadChatCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(15.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFEF4444))
+                                        .border(1.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (unreadChatCount > 9) "9+" else unreadChatCount.toString(),
+                                        color = Color.White,
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = if (lang == AppLanguage.BANGLA) tab.labelBn else tab.label,
-                            fontSize = 9.5.sp,
+                            fontSize = 9.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = tint,
                             maxLines = 1
@@ -322,6 +344,7 @@ fun BanglaMasterBottomBar(
 fun BanglaMasterNavRail(
     selectedTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
+    unreadChatCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val lang = LocalBmLanguage.current
@@ -335,13 +358,27 @@ fun BanglaMasterNavRail(
             val icon = when (tab) {
                 AppTab.HOME -> if (active) Icons.Rounded.Home else Icons.Outlined.Home
                 AppTab.MY_MATCHES -> if (active) Icons.Rounded.CalendarMonth else Icons.Outlined.CalendarMonth
+                AppTab.CHAT -> if (active) Icons.Rounded.ChatBubble else Icons.Outlined.ChatBubbleOutline
                 AppTab.RESULTS -> if (active) Icons.Rounded.BarChart else Icons.Outlined.BarChart
                 AppTab.PROFILE -> if (active) Icons.Rounded.Person else Icons.Outlined.Person
             }
             NavigationRailItem(
                 selected = active,
                 onClick = { onSelectTab(tab) },
-                icon = { Icon(icon, contentDescription = tab.label) },
+                icon = {
+                    Box {
+                        Icon(icon, contentDescription = tab.label)
+                        if (tab == AppTab.CHAT && unreadChatCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFEF4444))
+                            )
+                        }
+                    }
+                },
                 label = { Text(if (lang == AppLanguage.BANGLA) tab.labelBn else tab.label, fontSize = 10.sp) }
             )
         }

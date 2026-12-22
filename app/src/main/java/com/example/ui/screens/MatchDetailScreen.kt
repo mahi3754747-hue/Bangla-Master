@@ -74,6 +74,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.example.data.FreeMatchTicketDoc
@@ -245,6 +246,37 @@ fun MatchDetailScreen(
         ) {
             when (activeTab) {
                 0 -> {
+                    if (usableTickets.isNotEmpty()) {
+                        item {
+                            Surface(
+                                color = EsportsGold.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.5.dp, EsportsGold),
+                                modifier = Modifier.fillMaxWidth().testTag("match_detail_free_ticket_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Filled.ConfirmationNumber, contentDescription = null, tint = EsportsGold, modifier = Modifier.size(22.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "ফ্রি ম্যাচ টিকেট পাওয়া গেছে!",
+                                            color = EsportsGold,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 13.5.sp
+                                        )
+                                        Text(
+                                            "Join বাটনে ক্লিক করলে এই ম্যাচে এন্ট্রি ফি ৳0 হবে।",
+                                            color = TextPrimary,
+                                            fontSize = 11.5.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item {
                         Surface(
                             color = SurfaceCard,
@@ -711,7 +743,7 @@ private fun JoinTournamentDialog(
         }
     }
     var selectedMode by remember(allowedModes) { mutableStateOf(allowedModes.first()) }
-    var selectedTicketId by remember(usableTickets) { mutableStateOf<String?>(null) }
+    var selectedTicketId by remember(usableTickets) { mutableStateOf(usableTickets.firstOrNull()?.id) }
     val playerCount = when (selectedMode) {
         "DUO" -> 2
         "SQUAD" -> 4
@@ -768,7 +800,19 @@ private fun JoinTournamentDialog(
                 }
 
                 if (usableTickets.isNotEmpty()) {
-                    Text("ফ্রি ম্যাচ টিকেট ব্যবহার করুন:", style = MaterialTheme.typography.labelLarge, color = EsportsGold)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = EsportsGold.copy(alpha = 0.16f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "🎟️ ফ্রি ম্যাচ টিকেট পাওয়া গেছে! এই ম্যাচের এন্ট্রি ফি ৳0!",
+                            color = EsportsGold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         FilterChip(
                             selected = selectedTicketId == null,
@@ -784,7 +828,8 @@ private fun JoinTournamentDialog(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = EsportsGold,
                                 selectedLabelColor = Color(0xFF1F1300)
-                            )
+                            ),
+                            modifier = Modifier.testTag("join_apply_free_ticket_chip")
                         )
                     }
                 }
@@ -801,12 +846,13 @@ private fun JoinTournamentDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            if (!selectedTicketId.isNullOrBlank()) "ফ্রি টিকেট অ্যাপ্লাইড" else "মোট এন্ট্রি ফি ($playerCount জন)",
+                            if (!selectedTicketId.isNullOrBlank()) "FREE ENTRY TICKET APPLIED (৳0)" else "মোট এন্ট্রি ফি ($playerCount জন)",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextPrimary
+                            fontWeight = if (!selectedTicketId.isNullOrBlank()) FontWeight.ExtraBold else FontWeight.Normal,
+                            color = if (!selectedTicketId.isNullOrBlank()) EsportsGold else TextPrimary
                         )
                         Text(
-                            if (totalFee == 0L) "FREE" else formatBdt(totalFee),
+                            if (totalFee == 0L) "৳0 FREE" else formatBdt(totalFee),
                             style = MaterialTheme.typography.titleMedium,
                             color = if (canAfford) EsportsEmerald else EsportsCrimson,
                             fontWeight = FontWeight.ExtraBold
