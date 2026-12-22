@@ -41,6 +41,9 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
     fun todayDateKey(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
+    fun currentSeasonMonth(): String =
+        SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
+
     fun observeProfile(uid: String): Flow<UserProfile?> = flow {
         val path = "users/$uid"
         emitAll(
@@ -197,6 +200,44 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    fun observeTeams(): Flow<List<SquadTeamDoc>> = flow {
+        emitAll(
+            db.collection("teams")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(SquadTeamDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedWith(compareByDescending<SquadTeamDoc> { it.seasonPoints }.thenByDescending { it.totalWins })
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
+    fun observeMyFairPlayReports(uid: String): Flow<List<FairPlayReportDoc>> = flow {
+        emitAll(
+            db.collection("fairPlayReports")
+                .whereEqualTo("reporterUid", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(FairPlayReportDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
+    fun observeMySupportTickets(uid: String): Flow<List<SupportTicketDoc>> = flow {
+        emitAll(
+            db.collection("supportTickets")
+                .whereEqualTo("userId", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(SupportTicketDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
     fun observeSupportMessages(uid: String): Flow<List<SupportMessage>> = flow {
         emitAll(
             db.collection("supportChats").document(uid)
@@ -253,6 +294,12 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                 val safeEmail = (user.email ?: "").take(120)
                 val safePhoto = (user.photoUrl?.toString() ?: "").take(500)
                 val referral = "BM" + uid.take(6).uppercase()
+                val settingsSnap = runCatching { db.collection("appConfig").document("settings").get().await() }.getOrNull()
+                val welcomeEnabled = settingsSnap?.getBoolean("welcomeBonusEnabled") ?: true
+                val welcomeAmount = if (welcomeEnabled) {
+                    (settingsSnap?.getLong("welcomeBonusAmount") ?: 100L).coerceIn(0L, 5000L)
+                } else 0L
+
                 val batch = db.batch()
                 val profilePayload = mapOf(
                     "userId" to uid,
@@ -263,8 +310,8 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     "ffUid" to "",
                     "mobileNumber" to "",
                     "teamName" to "Team Bangla",
-                    "walletBalance" to 100L,
-                    "depositBalance" to 100L,
+                    "walletBalance" to welcomeAmount,
+                    "depositBalance" to welcomeAmount,
                     "winningBalance" to 0L,
                     "totalMatches" to 0L,
                     "totalKills" to 0L,
@@ -278,26 +325,39 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     "referredBy" to "",
                     "referralCount" to 0L,
                     "lastSpinDate" to "",
+                    "username" to "",
+                    "recoveryEmail" to "",
+                    "backupSetupDone" to false,
+                    "bio" to "",
+                    "profileStatus" to "Online",
+                    "rating" to 100.0,
+                    "xp" to 0L,
+                    "level" to 1L,
+                    "equippedTitle" to "",
+                    "earnedTitles" to emptyList<String>(),
+                    "lastActiveAtMillis" to System.currentTimeMillis(),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 batch.set(docRef, profilePayload)
 
-                val bonusTxRef = docRef.collection("transactions").document("welcome_bonus")
-                batch.set(
-                    bonusTxRef,
-                    mapOf(
-                        "userId" to uid,
-                        "type" to "BONUS",
-                        "amount" to 100L,
-                        "method" to "Wallet",
-                        "verifyMode" to "AUTO",
-                        "status" to "COMPLETED",
-                        "note" to "Bangla Master welcome bonus credits",
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                if (welcomeAmount > 0L) {
+                    val bonusTxRef = docRef.collection("transactions").document("welcome_bonus")
+                    batch.set(
+                        bonusTxRef,
+                        mapOf(
+                            "userId" to uid,
+                            "type" to "BONUS",
+                            "amount" to welcomeAmount,
+                            "method" to "Wallet",
+                            "verifyMode" to "AUTO",
+                            "status" to "COMPLETED",
+                            "note" to "Bangla Master welcome bonus credits",
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                )
+                }
 
                 val welcomeNotifRef = docRef.collection("notifications").document("welcome_notif")
                 batch.set(
@@ -305,7 +365,11 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
                     mapOf(
                         "userId" to uid,
                         "title" to "স্বাগতম Bangla Master-এ!",
-                        "body" to "আপনার ওয়ালেটে ৳100 বোনাস যোগ হয়েছে। Daily Free Spin ও 6 AI Coach ব্যবহার করুন!",
+                        "body" to if (welcomeAmount > 0L) {
+                            "আপনার ওয়ালেটে ৳$welcomeAmount বোনাস যোগ হয়েছে। Daily Free Spin ও 6 AI Coach ব্যবহার করুন!"
+                        } else {
+                            "Bangla Master-এ স্বাগতম! টুর্নামেন্ট, Daily Free Spin ও 6 AI Coach ব্যবহার করুন!"
+                        },
                         "category" to "PROMO",
                         "unread" to true,
                         "createdAt" to FieldValue.serverTimestamp(),
@@ -582,8 +646,11 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
         ign: String,
         ffUid: String,
         slotNumber: Int,
-        profile: UserProfile
-    ): Result<Unit> {
+        profile: UserProfile,
+        teamMode: String = "SOLO",
+        teammates: List<Pair<String, String>> = emptyList(),
+        freeTicketId: String? = null
+    ): Result<Int> {
         var docPath = "users/unknown/registrations/${tournament.id}"
         return try {
             val uid = requireUserId()
@@ -592,103 +659,356 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
             val cleanUid = ffUid.trim()
             require(cleanIgn.length in 2..40) { "In-Game Name must be 2–40 characters" }
             require(cleanUid.length in 5..30) { "Free Fire UID must be 5–30 digits" }
-            require(slotNumber in 1..tournament.totalSlots) { "Pick a valid slot number" }
 
-            val fee = tournament.entryFee.toLong()
-            require(profile.walletBalance >= fee) {
-                "Insufficient balance (৳${profile.walletBalance}). Need ৳$fee to join."
+            val normalizedFormat = tournament.matchType.trim().lowercase()
+            val allowedModes = when {
+                normalizedFormat.contains("squad") -> setOf("SOLO", "DUO", "SQUAD")
+                normalizedFormat.contains("duo") -> setOf("SOLO", "DUO")
+                else -> setOf("SOLO")
+            }
+            val safeTeamMode = teamMode.trim().uppercase().let { if (it in allowedModes) it else "SOLO" }
+            val playerCount = when (safeTeamMode) {
+                "DUO" -> 2
+                "SQUAD" -> 4
+                else -> 1
+            }
+            val requiredTeammates = playerCount - 1
+            val cleanTeammates = teammates.take(requiredTeammates).mapNotNull { (name, tUid) ->
+                val n = name.trim()
+                val u = tUid.trim()
+                if (n.length >= 2 && u.length >= 5) Pair(n.take(24), u.take(20)) else null
+            }
+            require(cleanTeammates.size == requiredTeammates) {
+                if (requiredTeammates == 1) {
+                    "Duo রেজিস্ট্রেশনের জন্য পার্টনারের IGN ও FF UID দিন।"
+                } else {
+                    "Squad রেজিস্ট্রেশনের জন্য বাকি ৩ জন প্লেয়ারের IGN ও FF UID দিন।"
+                }
             }
 
-            val regRef = userDoc(uid).collection("registrations").document(tournament.id)
-            val existingReg = regRef.get().await()
-            require(!existingReg.exists()) { "You already joined this match." }
+            val unitFee = tournament.entryFee.toLong()
+            val usingTicket = !freeTicketId.isNullOrBlank()
+            val totalFee = if (usingTicket) 0L else unitFee * playerCount.toLong()
+            val teammatesSummary = if (cleanTeammates.isEmpty()) {
+                ""
+            } else {
+                cleanTeammates.joinToString(", ") { "${it.first}(${it.second})" }.take(280)
+            }
 
-            val deductFromDeposit = minOf(profile.depositBalance, fee)
-            val deductFromWinning = fee - deductFromDeposit
-            val newDeposit = profile.depositBalance - deductFromDeposit
-            val newWinning = profile.winningBalance - deductFromWinning
-            val newWallet = newDeposit + newWinning
-
-            val batch = db.batch()
+            val userRef = userDoc(uid)
+            val regRef = userRef.collection("registrations").document(tournament.id)
+            val matchRef = db.collection("tournaments").document(tournament.id)
+            val txRef = userRef.collection("transactions").document()
+            val notifRef = userRef.collection("notifications").document()
+            val ticketRef = freeTicketId?.takeIf { it.isNotBlank() }
+                ?.let { userRef.collection("freeTickets").document(it) }
             val status = if (tournament.isLive) "LIVE" else "REGISTERED"
+            var assignedSlot = slotNumber.coerceIn(1, tournament.totalSlots.coerceAtLeast(1))
 
-            batch.set(
-                regRef,
-                mapOf(
-                    "userId" to uid,
-                    "tournamentId" to tournament.id,
-                    "tournamentTitle" to tournament.title.take(100),
-                    "gameMode" to tournament.category.title.take(40),
-                    "mapName" to tournament.mapName.take(40),
-                    "matchType" to tournament.matchType.take(30),
-                    "entryFee" to fee,
-                    "prizePool" to tournament.prizePool.toLong(),
-                    "perKill" to tournament.perKill.toLong(),
-                    "scheduleLabel" to tournament.scheduleLabel.take(60),
-                    "slotNumber" to slotNumber.toLong(),
-                    "ign" to cleanIgn,
-                    "ffUid" to cleanUid,
-                    "status" to status,
-                    "roomId" to tournament.demoRoomId,
-                    "roomPassword" to tournament.demoRoomPassword,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
+            db.runTransaction { txn ->
+                val existingReg = txn.get(regRef)
+                require(!existingReg.exists()) { "আপনি ইতিমধ্যেই এই ম্যাচে রেজিস্ট্রেশন করেছেন!" }
 
-            batch.update(
-                userDoc(uid),
-                mapOf(
-                    "ign" to cleanIgn,
-                    "ffUid" to cleanUid,
-                    "walletBalance" to newWallet,
-                    "depositBalance" to newDeposit,
-                    "winningBalance" to newWinning,
-                    "totalMatches" to (profile.totalMatches + 1L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
+                if (ticketRef != null) {
+                    val tSnap = txn.get(ticketRef)
+                    require(tSnap.exists() && tSnap.getBoolean("used") != true) {
+                        "এই ফ্রি ম্যাচ টিকেটটি ব্যবহার করা হয়েছে বা পাওয়া যায়নি।"
+                    }
+                    txn.update(ticketRef, mapOf("used" to true))
+                }
 
-            if (fee > 0L) {
-                val txRef = userDoc(uid).collection("transactions").document()
-                batch.set(
-                    txRef,
+                val userSnap = txn.get(userRef)
+                val curDeposit = userSnap.getLong("depositBalance") ?: profile.depositBalance
+                val curWinning = userSnap.getLong("winningBalance") ?: profile.winningBalance
+                val curWallet = curDeposit + curWinning
+                require(curWallet >= totalFee) {
+                    "অপর্যাপ্ত ব্যালেন্স (৳$curWallet)। $safeTeamMode ($playerCount জন) এন্ট্রি ফি ৳$totalFee।"
+                }
+
+                val matchSnap = txn.get(matchRef)
+                if (matchSnap.exists()) {
+                    val curFilled = matchSnap.getLong("filledSlots") ?: 0L
+                    val maxSlots = matchSnap.getLong("totalSlots") ?: tournament.totalSlots.toLong()
+                    require(curFilled + playerCount <= maxSlots) {
+                        "পর্যাপ্ত ফাঁকা স্লট নেই! ফাঁকা আছে ${(maxSlots - curFilled).coerceAtLeast(0L)}টি।"
+                    }
+                    // Auto-assign sequential slot number (#1 -> #48) in order of joining
+                    assignedSlot = (curFilled + 1L).toInt().coerceIn(1, maxSlots.toInt())
+                    txn.update(
+                        matchRef,
+                        mapOf(
+                            "filledSlots" to (curFilled + playerCount.toLong()),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+
+                val deductFromDeposit = minOf(curDeposit, totalFee)
+                val deductFromWinning = totalFee - deductFromDeposit
+                val newDeposit = curDeposit - deductFromDeposit
+                val newWinning = curWinning - deductFromWinning
+                val newWallet = newDeposit + newWinning
+                val curMatches = userSnap.getLong("totalMatches") ?: profile.totalMatches
+                val payerUsername = userSnap.getString("username").orEmpty()
+                    .ifBlank { profile.displayName.ifBlank { cleanIgn } }
+                val userBadges = (userSnap.get("badges") as? List<*>)
+                    ?.mapNotNull { it as? String } ?: profile.badges
+                val equippedTitle = userSnap.getString("equippedTitle").orEmpty()
+
+                txn.set(
+                    regRef,
                     mapOf(
                         "userId" to uid,
-                        "type" to "ENTRY_FEE",
-                        "amount" to fee,
-                        "method" to "Wallet",
-                        "verifyMode" to "AUTO",
-                        "status" to "COMPLETED",
-                        "note" to "Joined ${tournament.title}".take(160),
+                        "tournamentId" to tournament.id,
+                        "tournamentTitle" to tournament.title.take(100),
+                        "gameMode" to tournament.category.title.take(40),
+                        "mapName" to tournament.mapName.take(40),
+                        "matchType" to tournament.matchType.take(30),
+                        "teamMode" to safeTeamMode,
+                        "playerCount" to playerCount.toLong(),
+                        "entryFee" to unitFee,
+                        "totalFeePaid" to totalFee,
+                        "prizePool" to tournament.prizePool.toLong(),
+                        "perKill" to tournament.perKill.toLong(),
+                        "scheduleLabel" to tournament.scheduleLabel.take(60),
+                        "slotNumber" to assignedSlot.toLong(),
+                        "ign" to cleanIgn,
+                        "ffUid" to cleanUid,
+                        "teammatesSummary" to teammatesSummary,
+                        "payerUsername" to payerUsername.take(40),
+                        "userBadges" to userBadges.take(8),
+                        "equippedTitle" to equippedTitle.take(40),
+                        "freeTicketUsed" to usingTicket,
+                        "killsAwarded" to 0L,
+                        "positionAwarded" to 0L,
+                        "prizeAwarded" to 0L,
+                        "status" to status,
+                        "roomId" to tournament.demoRoomId,
+                        "roomPassword" to tournament.demoRoomPassword,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-            }
 
-            val notifRef = userDoc(uid).collection("notifications").document()
-            batch.set(
-                notifRef,
-                mapOf(
-                    "userId" to uid,
-                    "title" to if (tournament.isLive) "Room ID Unlocked!" else "ম্যাচ স্লট কনফার্ম হয়েছে",
-                    "body" to "${tournament.title} • Slot #$slotNumber • Room ID: ${tournament.demoRoomId}",
-                    "category" to if (tournament.isLive) "ROOM" else "MATCH",
-                    "unread" to true,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+                txn.update(
+                    userRef,
+                    mapOf(
+                        "ign" to cleanIgn,
+                        "ffUid" to cleanUid,
+                        "walletBalance" to newWallet,
+                        "depositBalance" to newDeposit,
+                        "winningBalance" to newWinning,
+                        "totalMatches" to (curMatches + 1L),
+                        "seasonPoints" to ((userSnap.getLong("seasonPoints") ?: profile.seasonPoints) + 10L * playerCount),
+                        "seasonMonth" to currentSeasonMonth(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            )
 
-            batch.commit().await()
-            Result.success(Unit)
+                if (totalFee > 0L) {
+                    txn.set(
+                        txRef,
+                        mapOf(
+                            "userId" to uid,
+                            "type" to "ENTRY_FEE",
+                            "amount" to totalFee,
+                            "method" to "Wallet",
+                            "verifyMode" to "AUTO",
+                            "status" to "COMPLETED",
+                            "note" to "Joined ${tournament.title} ($safeTeamMode x$playerCount)".take(160),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+
+                txn.set(
+                    notifRef,
+                    mapOf(
+                        "userId" to uid,
+                        "title" to if (tournament.isLive) "Room ID Unlocked!" else "ম্যাচ স্লট কনফার্ম হয়েছে ($safeTeamMode)",
+                        "body" to "${tournament.title} • $safeTeamMode ($playerCount জন) • Slot #$assignedSlot • ফি ${if (usingTicket) "FREE TICKET" else "৳$totalFee"}",
+                        "category" to if (tournament.isLive) "ROOM" else "MATCH",
+                        "roomId" to tournament.demoRoomId,
+                        "roomPassword" to tournament.demoRoomPassword,
+                        "tournamentId" to tournament.id,
+                        "unread" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(assignedSlot)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
             Result.failure(e)
         }
+    }
+
+    // --- Squad / Team Recruitment CRUD ---
+    suspend fun createSquadTeam(
+        name: String,
+        tag: String,
+        bio: String,
+        profile: UserProfile
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val cleanName = name.trim().take(36)
+        val cleanTag = tag.trim().uppercase().take(6)
+        val cleanBio = bio.trim().take(160)
+        require(cleanName.length >= 2) { "স্কোয়াডের নাম কমপক্ষে ২ অক্ষর হতে হবে।" }
+        val teamRef = db.collection("teams").document()
+        val captainName = profile.ign.ifBlank { profile.displayName.ifBlank { "Captain" } }.take(40)
+        val batch = db.batch()
+        batch.set(
+            teamRef,
+            mapOf(
+                "name" to cleanName,
+                "tag" to cleanTag.ifBlank { cleanName.take(3).uppercase() },
+                "bio" to cleanBio.ifBlank { "Active Free Fire Tournament Squad" },
+                "captainUid" to uid,
+                "captainName" to captainName,
+                "memberUids" to listOf(uid),
+                "memberNames" to listOf(captainName),
+                "maxMembers" to 4L,
+                "recruiting" to true,
+                "totalWins" to profile.totalWins,
+                "seasonPoints" to profile.seasonPoints,
+                "seasonMonth" to currentSeasonMonth(),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.update(
+            userDoc(uid),
+            mapOf("teamName" to cleanName, "updatedAt" to FieldValue.serverTimestamp())
+        )
+        batch.commit().await()
+    }
+
+    suspend fun joinSquadTeam(team: SquadTeamDoc, profile: UserProfile): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        require(team.id.isNotBlank()) { "Invalid team" }
+        val memberLabel = profile.ign.ifBlank { profile.displayName.ifBlank { "Player" } }.take(40)
+        val teamRef = db.collection("teams").document(team.id)
+        db.runTransaction { txn ->
+            val snap = txn.get(teamRef)
+            val curUids = (snap.get("memberUids") as? List<*>)?.filterIsInstance<String>().orEmpty()
+            val curNames = (snap.get("memberNames") as? List<*>)?.filterIsInstance<String>().orEmpty()
+            val max = snap.getLong("maxMembers") ?: 4L
+            require(!curUids.contains(uid)) { "আপনি ইতিমধ্যেই এই স্কোয়াডে আছেন।" }
+            require(curUids.size < max) { "এই স্কোয়াডটি পূর্ণ ($max/$max)!" }
+            txn.update(
+                teamRef,
+                mapOf(
+                    "memberUids" to (curUids + uid),
+                    "memberNames" to (curNames + memberLabel),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            txn.update(
+                userDoc(uid),
+                mapOf("teamName" to team.name.take(40), "updatedAt" to FieldValue.serverTimestamp())
+            )
+        }.await()
+    }
+
+    suspend fun leaveSquadTeam(team: SquadTeamDoc, profile: UserProfile): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val teamRef = db.collection("teams").document(team.id)
+        if (team.captainUid == uid && team.memberUids.size <= 1) {
+            teamRef.delete().await()
+            userDoc(uid).update(mapOf("teamName" to "Team Bangla", "updatedAt" to FieldValue.serverTimestamp())).await()
+        } else {
+            val memberLabel = profile.ign.ifBlank { profile.displayName.ifBlank { "Player" } }.take(40)
+            val newUids = team.memberUids.filterNot { it == uid }
+            val newNames = team.memberNames.filterNot { it == memberLabel }.ifEmpty { team.memberNames.take(newUids.size) }
+            val newCaptain = if (team.captainUid == uid) newUids.firstOrNull().orEmpty() else team.captainUid
+            val batch = db.batch()
+            batch.update(
+                teamRef,
+                mapOf(
+                    "captainUid" to newCaptain,
+                    "memberUids" to newUids,
+                    "memberNames" to newNames,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                userDoc(uid),
+                mapOf("teamName" to "Team Bangla", "updatedAt" to FieldValue.serverTimestamp())
+            )
+            batch.commit().await()
+        }
+    }
+
+    suspend fun toggleTeamRecruiting(teamId: String, recruiting: Boolean): Result<Unit> = runCatching {
+        requireUserId()
+        db.collection("teams").document(teamId).update(
+            mapOf("recruiting" to recruiting, "updatedAt" to FieldValue.serverTimestamp())
+        ).await()
+    }
+
+    // --- Fair Play Report ---
+    suspend fun submitFairPlayReport(
+        suspectUid: String,
+        suspectIgn: String,
+        matchTitle: String,
+        category: String,
+        description: String,
+        profile: UserProfile?
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val cleanSuspectUid = suspectUid.trim().take(30)
+        val cleanDesc = description.trim().take(500)
+        require(cleanSuspectUid.length >= 4 || suspectIgn.trim().length >= 2) {
+            "সন্দেহজনক প্লেয়ারের UID অথবা IGN লিখুন।"
+        }
+        require(cleanDesc.length >= 10) { "ঘটনার সংক্ষিপ্ত বিবরণ লিখুন (কমপক্ষে ১০ অক্ষর)।" }
+        db.collection("fairPlayReports").document().set(
+            mapOf(
+                "reporterUid" to uid,
+                "reporterName" to (profile?.displayName?.ifBlank { "Player" } ?: "Player").take(60),
+                "suspectUid" to cleanSuspectUid,
+                "suspectIgn" to suspectIgn.trim().take(40),
+                "matchTitle" to matchTitle.trim().take(100),
+                "category" to category.trim().ifBlank { "HACK" }.take(30),
+                "description" to cleanDesc,
+                "status" to "OPEN",
+                "adminNote" to "",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    // --- Support Ticket ---
+    suspend fun submitSupportTicket(
+        category: String,
+        subject: String,
+        message: String,
+        profile: UserProfile?
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val cleanSubject = subject.trim().take(100)
+        val cleanMessage = message.trim().take(800)
+        require(cleanSubject.length >= 3) { "টিকেট সাবজেক্ট লিখুন।" }
+        require(cleanMessage.length >= 8) { "অভিযোগ বা সমস্যার বিস্তারিত লিখুন।" }
+        db.collection("supportTickets").document().set(
+            mapOf(
+                "userId" to uid,
+                "userName" to (profile?.displayName?.ifBlank { "Player" } ?: "Player").take(60),
+                "category" to category.trim().ifBlank { "GENERAL" }.take(30),
+                "subject" to cleanSubject,
+                "message" to cleanMessage,
+                "status" to "OPEN",
+                "adminReply" to "",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
     }
 
     /**

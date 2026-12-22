@@ -6,14 +6,23 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AppNotification
 import com.example.data.AppSettings
 import com.example.data.BanglaMasterRepository
+import com.example.data.CustomSpinGrantDoc
 import com.example.data.DefaultPresets
+import com.example.data.FairPlayReportDoc
+import com.example.data.FreeMatchTicketDoc
 import com.example.data.GameCategory
 import com.example.data.GameModeDoc
+import com.example.data.GiftBoxDoc
 import com.example.data.MatchRegistration
+import com.example.data.MissionClaimDoc
+import com.example.data.MissionDoc
 import com.example.data.PublicLeaderboardDoc
+import com.example.data.RulesConfig
 import com.example.data.SpinConfig
 import com.example.data.SpinSegment
+import com.example.data.SquadTeamDoc
 import com.example.data.SupportMessage
+import com.example.data.SupportTicketDoc
 import com.example.data.TopUpOrder
 import com.example.data.TopUpPackage
 import com.example.data.Tournament
@@ -21,6 +30,7 @@ import com.example.data.TournamentDoc
 import com.example.data.TutorialsConfig
 import com.example.data.UiState
 import com.example.data.UserProfile
+import com.example.data.V2Repository
 import com.example.data.VideoPromoSubmission
 import com.example.data.WalletTransaction
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -64,6 +74,13 @@ sealed interface SubScreen {
     data object TopUp : SubScreen
     data object DeveloperInfo : SubScreen
     data object AdminPanel : SubScreen
+    data object SeasonalRanking : SubScreen
+    data object TeamRecruitment : SubScreen
+    data object ProProfile : SubScreen
+    data object FairPlayReport : SubScreen
+    data object SupportTickets : SubScreen
+    data object BackupCredentials : SubScreen
+    data object MissionsAndGifts : SubScreen
     data class ModeMatches(val mode: GameModeDoc) : SubScreen
     data class CategoryMatches(val category: GameCategory) : SubScreen
     data class MatchDetail(val tournament: Tournament) : SubScreen
@@ -71,6 +88,7 @@ sealed interface SubScreen {
 
 class BanglaMasterViewModel(
     private val repository: BanglaMasterRepository,
+    private val v2Repo: V2Repository,
     val currentUserId: String
 ) : ViewModel() {
 
@@ -159,9 +177,47 @@ class BanglaMasterViewModel(
         repository.observePublicLeaderboard()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val teams: StateFlow<List<SquadTeamDoc>> =
+        repository.observeTeams()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val myFairPlayReports: StateFlow<List<FairPlayReportDoc>> =
+        repository.observeMyFairPlayReports(currentUserId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val mySupportTickets: StateFlow<List<SupportTicketDoc>> =
+        repository.observeMySupportTickets(currentUserId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     val supportMessages: StateFlow<List<SupportMessage>> =
         repository.observeSupportMessages(currentUserId)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val rulesConfig: StateFlow<RulesConfig> =
+        v2Repo.observeRulesConfig()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), RulesConfig())
+
+    val missions: StateFlow<List<MissionDoc>> =
+        v2Repo.observeMissions()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val myMissionClaims: StateFlow<List<MissionClaimDoc>> =
+        v2Repo.observeMyMissionClaims(currentUserId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val customSpins: StateFlow<List<CustomSpinGrantDoc>> =
+        v2Repo.observeCustomSpins()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val myGiftBoxes: StateFlow<List<GiftBoxDoc>> =
+        v2Repo.observeMyGiftBoxes(currentUserId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val myFreeTickets: StateFlow<List<FreeMatchTicketDoc>> =
+        v2Repo.observeMyTickets(currentUserId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    fun observeMatchRoster(tournamentId: String) = v2Repo.observeMatchRoster(tournamentId)
 
     init {
         viewModelScope.launch {
@@ -284,7 +340,10 @@ class BanglaMasterViewModel(
         ign: String,
         ffUid: String,
         slotNumber: Int,
-        onSuccess: () -> Unit
+        teamMode: String = "SOLO",
+        teammates: List<Pair<String, String>> = emptyList(),
+        freeTicketId: String? = null,
+        onSuccess: () -> Unit = {}
     ) {
         val profile = (profileState.value as? UiState.Success)?.data
         if (profile == null) {
@@ -293,13 +352,233 @@ class BanglaMasterViewModel(
         }
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.joinTournament(tournament, ign, ffUid, slotNumber, profile)
+            val result = repository.joinTournament(
+                tournament = tournament,
+                ign = ign,
+                ffUid = ffUid,
+                slotNumber = slotNumber,
+                profile = profile,
+                teamMode = teamMode,
+                teammates = teammates,
+                freeTicketId = freeTicketId
+            )
             _isBusy.value = false
-            result.onSuccess {
-                _events.tryEmit("ম্যাচে জয়েন সফল! Slot #$slotNumber — Room ID My Matches-এ দেখুন।")
+            result.onSuccess { assignedSlot ->
+                val ticketNote = if (!freeTicketId.isNullOrBlank()) " (Free Ticket Used)" else ""
+                _events.tryEmit("ম্যাচে জয়েন সফল ($teamMode)$ticketNote! Slot #$assignedSlot — Room ID নোটিফিকেশন ও My Matches-এ দেখুন।")
                 onSuccess()
             }.onFailure { err ->
                 _events.tryEmit(err.message ?: "Could not join match")
+            }
+        }
+    }
+
+    fun updatePresenceHeartbeat() {
+        viewModelScope.launch {
+            v2Repo.updatePresenceHeartbeat(currentUserId)
+        }
+    }
+
+    suspend fun checkUsernameAvailable(rawUsername: String): Boolean =
+        v2Repo.isUsernameAvailable(rawUsername)
+
+    fun saveBackupCredentials(
+        username: String,
+        password: String,
+        confirmPassword: String,
+        phone: String,
+        recoveryEmail: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = v2Repo.saveBackupCredentials(username, password, confirmPassword, phone, recoveryEmail)
+            _isBusy.value = false
+            res.onSuccess {
+                _events.tryEmit("ইউজারনেম ও রিকভারি ব্যাকআপ সফলভাবে সেভ হয়েছে!")
+                onSuccess()
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "ব্যাকআপ তথ্য সেভ করা যায়নি")
+            }
+        }
+    }
+
+    fun updateExtendedProfile(
+        displayName: String,
+        ign: String,
+        ffUid: String,
+        mobileNumber: String,
+        teamName: String,
+        bio: String,
+        profileStatus: String,
+        photoUrl: String,
+        bannerUrl: String,
+        equippedTitle: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = v2Repo.updateExtendedProfile(
+                displayName = displayName,
+                ign = ign,
+                ffUid = ffUid,
+                mobileNumber = mobileNumber,
+                teamName = teamName,
+                bio = bio,
+                profileStatus = profileStatus,
+                photoUrl = photoUrl,
+                bannerUrl = bannerUrl,
+                equippedTitle = equippedTitle
+            )
+            _isBusy.value = false
+            res.onSuccess {
+                _events.tryEmit("প্রোফাইল আপডেট হয়েছে!")
+                onSuccess()
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "প্রোফাইল আপডেট করা যায়নি")
+            }
+        }
+    }
+
+    fun claimMission(mission: MissionDoc) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = v2Repo.claimMission(mission, profile, appSettings.value)
+            _isBusy.value = false
+            res.onSuccess { msg -> _events.tryEmit(msg) }
+                .onFailure { err -> _events.tryEmit(err.message ?: "মিশন ক্লেইম করা যায়নি") }
+        }
+    }
+
+    fun openGiftBox(box: GiftBoxDoc, onOpened: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = v2Repo.openGiftBox(box)
+            _isBusy.value = false
+            res.onSuccess { summary ->
+                _events.tryEmit(summary)
+                onOpened(summary)
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "গিফট বক্স খোলা যায়নি")
+            }
+        }
+    }
+
+    fun sendSupportMediaMessage(
+        mediaType: String,
+        mediaUrl: String,
+        caption: String = "",
+        durationSec: Long = 0L
+    ) {
+        val profile = (profileState.value as? UiState.Success)?.data
+        val senderName = profile?.ign?.ifBlank { profile.displayName } ?: "Player"
+        viewModelScope.launch {
+            val res = v2Repo.sendSupportMediaMessage(
+                chatUserId = currentUserId,
+                senderName = senderName,
+                senderRole = "PLAYER",
+                mediaType = mediaType,
+                mediaUrl = mediaUrl,
+                caption = caption,
+                durationSec = durationSec
+            )
+            res.onFailure { err -> _events.tryEmit(err.message ?: "মিডিয়া পাঠানো যায়নি") }
+        }
+    }
+
+    fun createSquadTeam(name: String, tag: String, bio: String, onSuccess: () -> Unit = {}) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.createSquadTeam(name, tag, bio, profile)
+            _isBusy.value = false
+            res.onSuccess {
+                _events.tryEmit("নতুন স্কোয়াড '$name' তৈরি হয়েছে!")
+                onSuccess()
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "স্কোয়াড তৈরি করা যায়নি")
+            }
+        }
+    }
+
+    fun joinSquadTeam(team: SquadTeamDoc) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.joinSquadTeam(team, profile)
+            _isBusy.value = false
+            res.onSuccess {
+                _events.tryEmit("আপনি '${team.name}' স্কোয়াডে জয়েন করেছেন!")
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "স্কোয়াডে জয়েন করা যায়নি")
+            }
+        }
+    }
+
+    fun leaveSquadTeam(team: SquadTeamDoc) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.leaveSquadTeam(team, profile)
+            _isBusy.value = false
+            res.onSuccess {
+                _events.tryEmit("স্কোয়াড থেকে বের হওয়া হয়েছে।")
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "বের হওয়া যায়নি")
+            }
+        }
+    }
+
+    fun toggleTeamRecruiting(teamId: String, recruiting: Boolean) {
+        viewModelScope.launch {
+            val res = repository.toggleTeamRecruiting(teamId, recruiting)
+            res.onSuccess {
+                _events.tryEmit(if (recruiting) "রিক্রুটিং চালু হয়েছে!" else "রিক্রুটিং বন্ধ করা হয়েছে।")
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "আপডেট করা যায়নি")
+            }
+        }
+    }
+
+    fun submitFairPlayReport(
+        suspectUid: String,
+        suspectIgn: String,
+        matchTitle: String,
+        category: String,
+        description: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        val profile = (profileState.value as? UiState.Success)?.data
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.submitFairPlayReport(suspectUid, suspectIgn, matchTitle, category, description, profile)
+            _isBusy.value = false
+            res.onSuccess {
+                _events.tryEmit("Fair Play রিপোর্ট অ্যাডমিনের কাছে পাঠানো হয়েছে!")
+                onSuccess()
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "রিপোর্ট পাঠানো যায়নি")
+            }
+        }
+    }
+
+    fun submitSupportTicket(
+        category: String,
+        subject: String,
+        message: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        val profile = (profileState.value as? UiState.Success)?.data
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.submitSupportTicket(category, subject, message, profile)
+            _isBusy.value = false
+            res.onSuccess {
+                _events.tryEmit("Support Ticket সফলভাবে জমা হয়েছে!")
+                onSuccess()
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "টিকেট জমা করা যায়নি")
             }
         }
     }
@@ -423,6 +702,15 @@ class BanglaMasterViewModel(
         if (notificationId.isBlank()) return
         viewModelScope.launch {
             repository.markNotificationRead(notificationId)
+        }
+    }
+
+    fun deleteNotification(notificationId: String) {
+        if (notificationId.isBlank()) return
+        viewModelScope.launch {
+            v2Repo.deleteNotification(notificationId)
+                .onSuccess { _events.tryEmit("নোটিফিকেশন ডিলিট হয়েছে।") }
+                .onFailure { err -> _events.tryEmit(err.message ?: "ডিলিট করা যায়নি") }
         }
     }
 

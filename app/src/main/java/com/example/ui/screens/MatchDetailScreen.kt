@@ -23,13 +23,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,6 +53,7 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,17 +67,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.example.data.FreeMatchTicketDoc
 import com.example.data.MatchRegistration
+import com.example.data.PublicLeaderboardDoc
 import com.example.data.Tournament
 import com.example.data.UserProfile
+import com.example.ui.components.AnimatedMatchCountdown
 import com.example.ui.components.LivePulseBadge
+import com.example.ui.components.ModeImage
+import com.example.ui.components.PlayerIdentityLine
 import com.example.ui.components.formatBdt
+import com.example.util.RulesTtsSpeaker
 import com.example.ui.theme.BgObsidian
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.EsportsCrimson
@@ -92,19 +106,30 @@ fun MatchDetailScreen(
     profile: UserProfile?,
     isBusy: Boolean,
     onBack: () -> Unit,
-    onJoinConfirm: (ign: String, ffUid: String, slotNumber: Int) -> Unit,
+    onJoinConfirm: (ign: String, ffUid: String, slotNumber: Int, teamMode: String, teammates: List<Pair<String, String>>, freeTicketId: String?) -> Unit,
     onGoToWallet: () -> Unit,
-    onCopyMessage: (String) -> Unit
+    onCopyMessage: (String) -> Unit,
+    roster: List<MatchRegistration> = emptyList(),
+    freeTickets: List<FreeMatchTicketDoc> = emptyList(),
+    onPlayerClick: (PublicLeaderboardDoc) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
     var activeTab by remember { mutableIntStateOf(0) }
     var showJoinDialog by remember { mutableStateOf(false) }
-    val tabs = listOf("Overview", "Prize", "Rules", "Room ID")
+    var isSpeakingRules by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val ttsSpeaker = remember(context) { RulesTtsSpeaker(context) }
+    DisposableEffect(ttsSpeaker) { onDispose { ttsSpeaker.shutdown() } }
+
+    val tabs = listOf("Overview", "Prize", "Rules", "Players", "Room ID")
     val isJoined = registration != null
     val filled = if (isJoined) (tournament.filledSlots + 1).coerceAtMost(tournament.totalSlots) else tournament.filledSlots
     val progress = (filled.toFloat() / tournament.totalSlots.toFloat()).coerceIn(0f, 1f)
     val clipboard = LocalClipboardManager.current
+    val usableTickets = remember(freeTickets, tournament.id) {
+        freeTickets.filter { !it.used && (it.matchId.isBlank() || it.matchId == tournament.id) }
+    }
 
     Column(
         modifier = Modifier
@@ -117,8 +142,9 @@ fun MatchDetailScreen(
                 .fillMaxWidth()
                 .height(220.dp)
         ) {
-            Image(
-                painter = painterResource(id = tournament.bannerRes),
+            ModeImage(
+                imageData = tournament.bannerData,
+                presetKey = tournament.presetKey,
                 contentDescription = tournament.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -274,6 +300,11 @@ fun MatchDetailScreen(
                                     trackColor = SurfaceElevated,
                                     strokeCap = StrokeCap.Round
                                 )
+                                Spacer(Modifier.height(10.dp))
+                                AnimatedMatchCountdown(
+                                    startAtMillis = tournament.startAtMillis,
+                                    fallbackSchedule = tournament.scheduleLabel
+                                )
                             }
                         }
                     }
@@ -298,6 +329,45 @@ fun MatchDetailScreen(
                     }
                 }
                 2 -> {
+                    item {
+                        Surface(
+                            color = SurfaceCard,
+                            shape = RoundedCornerShape(14.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, EsportsEmerald.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "ম্যাচের নিয়মাবলী (শুনতে চাপুন)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary
+                                )
+                                IconButton(
+                                    onClick = {
+                                        if (isSpeakingRules) {
+                                            ttsSpeaker.stop()
+                                            isSpeakingRules = false
+                                        } else {
+                                            val text = tournament.rules.joinToString(". ")
+                                            isSpeakingRules = true
+                                            ttsSpeaker.speak(text)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("match_rules_tts_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSpeakingRules) Icons.Filled.StopCircle else Icons.Filled.VolumeUp,
+                                        contentDescription = "ম্যাচের নিয়ম পড়ে শোনান",
+                                        tint = if (isSpeakingRules) EsportsGold else EsportsEmerald
+                                    )
+                                }
+                            }
+                        }
+                    }
                     items(tournament.rules.withIndex().toList()) { (index, rule) ->
                         Surface(
                             color = SurfaceCard,
@@ -322,6 +392,86 @@ fun MatchDetailScreen(
                     }
                 }
                 3 -> {
+                    if (roster.isEmpty()) {
+                        item {
+                            Surface(
+                                color = SurfaceCard,
+                                shape = RoundedCornerShape(14.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "এখনো কোনো প্লেয়ার জয়েন করেননি। প্রথম স্লটটি আপনি নিন!",
+                                    color = TextSecondary,
+                                    modifier = Modifier.padding(18.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        items(roster.withIndex().toList(), key = { (_, r) -> "${r.userId}_${r.slotNumber}" }) { (index, r) ->
+                            Surface(
+                                color = SurfaceCard,
+                                shape = RoundedCornerShape(14.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onPlayerClick(
+                                            PublicLeaderboardDoc(
+                                                userId = r.userId,
+                                                displayName = r.ign,
+                                                ign = r.ign,
+                                                username = r.payerUsername,
+                                                badges = r.userBadges,
+                                                equippedTitle = r.equippedTitle,
+                                                totalKills = r.killsAwarded,
+                                                totalEarnings = r.prizeAwarded
+                                            )
+                                        )
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "${index + 1}.",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TextMuted
+                                    )
+                                    Surface(
+                                        color = EsportsEmerald.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Slot #${r.slotNumber}",
+                                            color = EsportsEmerald,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        PlayerIdentityLine(
+                                            name = r.ign,
+                                            badges = r.userBadges,
+                                            equippedTitle = r.equippedTitle,
+                                            textColor = TextPrimary
+                                        )
+                                        Text(
+                                            text = "${r.teamMode} • FF UID: ${r.ffUid}" +
+                                                if (r.teammatesSummary.isNotBlank()) " • +${r.teammatesSummary}" else "",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                4 -> {
                     item {
                         if (registration != null) {
                             Surface(
@@ -418,7 +568,7 @@ fun MatchDetailScreen(
                 }
                 if (isJoined) {
                     Button(
-                        onClick = { activeTab = 3 },
+                        onClick = { activeTab = 4 },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = SurfaceElevated,
                             contentColor = EsportsEmerald
@@ -434,7 +584,7 @@ fun MatchDetailScreen(
                     Button(
                         onClick = {
                             val balance = profile?.walletBalance ?: 0L
-                            if (balance < tournament.entryFee) {
+                            if (balance < tournament.entryFee && usableTickets.isEmpty()) {
                                 onGoToWallet()
                             } else {
                                 showJoinDialog = true
@@ -453,9 +603,13 @@ fun MatchDetailScreen(
                         if (isBusy) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), color = EsportsEmeraldDark, strokeWidth = 2.dp)
                         } else {
-                            val canAfford = (profile?.walletBalance ?: 0L) >= tournament.entryFee
+                            val canAfford = (profile?.walletBalance ?: 0L) >= tournament.entryFee || usableTickets.isNotEmpty()
                             Text(
-                                text = if (canAfford) "JOIN MATCH NOW" else "ADD MONEY TO JOIN",
+                                text = when {
+                                    usableTickets.isNotEmpty() -> "JOIN WITH FREE TICKET"
+                                    canAfford -> "JOIN MATCH NOW"
+                                    else -> "ADD MONEY TO JOIN"
+                                },
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -470,10 +624,16 @@ fun MatchDetailScreen(
             tournament = tournament,
             defaultIgn = profile?.ign.orEmpty(),
             defaultUid = profile?.ffUid.orEmpty(),
+            walletBalance = profile?.walletBalance ?: 0L,
+            usableTickets = usableTickets,
             onDismiss = { showJoinDialog = false },
-            onConfirm = { ign, uid, slot ->
+            onGoToWallet = {
                 showJoinDialog = false
-                onJoinConfirm(ign, uid, slot)
+                onGoToWallet()
+            },
+            onConfirm = { ign, uid, slot, teamMode, teammates, ticketId ->
+                showJoinDialog = false
+                onJoinConfirm(ign, uid, slot, teamMode, teammates, ticketId)
             }
         )
     }
@@ -536,28 +696,125 @@ private fun JoinTournamentDialog(
     tournament: Tournament,
     defaultIgn: String,
     defaultUid: String,
+    walletBalance: Long,
+    usableTickets: List<FreeMatchTicketDoc> = emptyList(),
     onDismiss: () -> Unit,
-    onConfirm: (ign: String, ffUid: String, slot: Int) -> Unit
+    onGoToWallet: () -> Unit,
+    onConfirm: (ign: String, ffUid: String, slot: Int, teamMode: String, teammates: List<Pair<String, String>>, freeTicketId: String?) -> Unit
 ) {
+    val formatLower = tournament.matchType.trim().lowercase()
+    val allowedModes = remember(formatLower) {
+        when {
+            formatLower.contains("squad") -> listOf("SOLO", "DUO", "SQUAD")
+            formatLower.contains("duo") -> listOf("SOLO", "DUO")
+            else -> listOf("SOLO")
+        }
+    }
+    var selectedMode by remember(allowedModes) { mutableStateOf(allowedModes.first()) }
+    var selectedTicketId by remember(usableTickets) { mutableStateOf<String?>(null) }
+    val playerCount = when (selectedMode) {
+        "DUO" -> 2
+        "SQUAD" -> 4
+        else -> 1
+    }
+    val requiredTeammates = playerCount - 1
+    val totalFee = if (!selectedTicketId.isNullOrBlank()) 0L else tournament.entryFee.toLong() * playerCount.toLong()
+    val canAfford = walletBalance >= totalFee
+
     var ign by remember { mutableStateOf(defaultIgn) }
     var ffUid by remember { mutableStateOf(defaultUid) }
+    var p2Ign by remember { mutableStateOf("") }
+    var p2Uid by remember { mutableStateOf("") }
+    var p3Ign by remember { mutableStateOf("") }
+    var p3Uid by remember { mutableStateOf("") }
+    var p4Ign by remember { mutableStateOf("") }
+    var p4Uid by remember { mutableStateOf("") }
     var selectedSlot by remember { mutableIntStateOf(((tournament.filledSlots + 1).coerceAtMost(tournament.totalSlots)).coerceAtLeast(1)) }
     var validationError by remember { mutableStateOf<String?>(null) }
-    val slotOptions = (1..tournament.totalSlots).take(12)
+    val slotOptions = (1..tournament.totalSlots).take(16)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceCard,
         title = {
-            Text("Join ${tournament.category.title}", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+            Text("Join ${tournament.title}", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
-                    text = "${tournament.title} • Entry: ${if (tournament.entryFee == 0) "FREE" else formatBdt(tournament.entryFee.toLong())}",
+                    text = "Match Format: ${tournament.matchType.uppercase()} • 1 জন ফি: ${if (tournament.entryFee == 0) "FREE" else formatBdt(tournament.entryFee.toLong())}",
                     style = MaterialTheme.typography.bodySmall,
                     color = EsportsGold
                 )
+
+                Text("রেজিস্ট্রেশন টাইপ নির্বাচন করুন:", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    allowedModes.forEach { mode ->
+                        val count = when (mode) { "DUO" -> 2; "SQUAD" -> 4; else -> 1 }
+                        FilterChip(
+                            selected = selectedMode == mode,
+                            onClick = { selectedMode = mode; validationError = null },
+                            label = { Text("$mode ($count)", fontWeight = FontWeight.Bold) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = EsportsEmerald,
+                                selectedLabelColor = EsportsEmeraldDark
+                            ),
+                            modifier = Modifier.weight(1f).testTag("join_mode_${mode.lowercase()}")
+                        )
+                    }
+                }
+
+                if (usableTickets.isNotEmpty()) {
+                    Text("ফ্রি ম্যাচ টিকেট ব্যবহার করুন:", style = MaterialTheme.typography.labelLarge, color = EsportsGold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        FilterChip(
+                            selected = selectedTicketId == null,
+                            onClick = { selectedTicketId = null },
+                            label = { Text("টাকা দিয়ে") }
+                        )
+                        val firstTicket = usableTickets.first()
+                        FilterChip(
+                            selected = selectedTicketId == firstTicket.id,
+                            onClick = { selectedTicketId = firstTicket.id },
+                            leadingIcon = { Icon(Icons.Filled.ConfirmationNumber, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Free Ticket (৳0)") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = EsportsGold,
+                                selectedLabelColor = Color(0xFF1F1300)
+                            )
+                        )
+                    }
+                }
+
+                // Fee Summary Pill
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (canAfford) EsportsEmerald.copy(alpha = 0.14f) else EsportsCrimson.copy(alpha = 0.14f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (!selectedTicketId.isNullOrBlank()) "ফ্রি টিকেট অ্যাপ্লাইড" else "মোট এন্ট্রি ফি ($playerCount জন)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary
+                        )
+                        Text(
+                            if (totalFee == 0L) "FREE" else formatBdt(totalFee),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (canAfford) EsportsEmerald else EsportsCrimson,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+
+                Text("Player 1 (Captain / আপনি)", style = MaterialTheme.typography.labelMedium, color = EsportsEmerald)
                 OutlinedTextField(
                     value = ign,
                     onValueChange = { ign = it; validationError = null },
@@ -573,6 +830,67 @@ private fun JoinTournamentDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("join_uid_input")
                 )
+
+                if (requiredTeammates >= 1) {
+                    Text("Player 2 (Partner)", style = MaterialTheme.typography.labelMedium, color = EsportsGold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = p2Ign,
+                            onValueChange = { p2Ign = it; validationError = null },
+                            label = { Text("IGN 2") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = p2Uid,
+                            onValueChange = { p2Uid = it.filter { ch -> ch.isDigit() }; validationError = null },
+                            label = { Text("UID 2") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (requiredTeammates >= 3) {
+                    Text("Player 3 (Teammate)", style = MaterialTheme.typography.labelMedium, color = EsportsGold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = p3Ign,
+                            onValueChange = { p3Ign = it; validationError = null },
+                            label = { Text("IGN 3") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = p3Uid,
+                            onValueChange = { p3Uid = it.filter { ch -> ch.isDigit() }; validationError = null },
+                            label = { Text("UID 3") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Text("Player 4 (Teammate)", style = MaterialTheme.typography.labelMedium, color = EsportsGold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = p4Ign,
+                            onValueChange = { p4Ign = it; validationError = null },
+                            label = { Text("IGN 4") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = p4Uid,
+                            onValueChange = { p4Uid = it.filter { ch -> ch.isDigit() }; validationError = null },
+                            label = { Text("UID 4") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
                 Text("Select Slot", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(slotOptions) { slot ->
@@ -593,18 +911,43 @@ private fun JoinTournamentDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    when {
-                        ign.trim().length < 2 -> validationError = "Enter your In-Game Name (min 2 chars)"
-                        ffUid.trim().length < 5 -> validationError = "Enter a valid Free Fire UID (min 5 digits)"
-                        else -> onConfirm(ign.trim(), ffUid.trim(), selectedSlot)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = EsportsEmerald, contentColor = EsportsEmeraldDark),
-                modifier = Modifier.testTag("confirm_join_button")
-            ) {
-                Text("CONFIRM JOIN", style = MaterialTheme.typography.labelLarge)
+            if (!canAfford) {
+                Button(
+                    onClick = onGoToWallet,
+                    colors = ButtonDefaults.buttonColors(containerColor = EsportsGold, contentColor = Color(0xFF1F1300))
+                ) {
+                    Text("ADD MONEY (৳${totalFee - walletBalance})")
+                }
+            } else {
+                Button(
+                    onClick = {
+                        val mates = buildList {
+                            if (requiredTeammates >= 1) add(p2Ign.trim() to p2Uid.trim())
+                            if (requiredTeammates >= 3) {
+                                add(p3Ign.trim() to p3Uid.trim())
+                                add(p4Ign.trim() to p4Uid.trim())
+                            }
+                        }
+                        when {
+                            ign.trim().length < 2 -> validationError = "Player 1-এর IGN লিখুন (কমপক্ষে ২ অক্ষর)"
+                            ffUid.trim().length < 5 -> validationError = "Player 1-এর সঠিক Free Fire UID দিন"
+                            mates.any { it.first.length < 2 || it.second.length < 5 } ->
+                                validationError = if (requiredTeammates == 1) {
+                                    "Duo-এর জন্য পার্টনারের IGN ও সঠিক FF UID দিন।"
+                                } else {
+                                    "Squad-এর জন্য বাকি ৩ জন প্লেয়ারের IGN ও সঠিক FF UID দিন।"
+                                }
+                            else -> onConfirm(ign.trim(), ffUid.trim(), selectedSlot, selectedMode, mates, selectedTicketId)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EsportsEmerald, contentColor = EsportsEmeraldDark),
+                    modifier = Modifier.testTag("confirm_join_button")
+                ) {
+                    Text(
+                        if (totalFee == 0L) "FREE JOIN NOW" else "PAY ৳$totalFee & JOIN",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
         },
         dismissButton = {

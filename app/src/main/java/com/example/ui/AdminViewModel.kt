@@ -6,17 +6,23 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AdminRepository
 import com.example.data.AdminRoleDoc
 import com.example.data.AppSettings
+import com.example.data.FairPlayReportDoc
 import com.example.data.GameModeDoc
 import com.example.data.MatchRegistration
+import com.example.data.MissionDoc
 import com.example.data.ParsedPaymentSms
 import com.example.data.PaymentSmsRecord
+import com.example.data.RulesConfig
 import com.example.data.SpinConfig
+import com.example.data.SpinSegment
 import com.example.data.SupportMessage
 import com.example.data.SupportThread
+import com.example.data.SupportTicketDoc
 import com.example.data.TopUpOrder
 import com.example.data.TournamentDoc
 import com.example.data.TutorialsConfig
 import com.example.data.UserProfile
+import com.example.data.V2Repository
 import com.example.data.VideoPromoSubmission
 import com.example.data.WalletTransaction
 import kotlinx.coroutines.CancellationException
@@ -32,7 +38,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class AdminViewModel(
-    private val adminRepo: AdminRepository
+    private val adminRepo: AdminRepository,
+    private val v2Repo: V2Repository
 ) : ViewModel() {
 
     private val _isBusy = MutableStateFlow(false)
@@ -81,6 +88,22 @@ class AdminViewModel(
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val fairPlayReports: StateFlow<List<FairPlayReportDoc>> = adminRepo.observeAllFairPlayReports()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val supportTickets: StateFlow<List<SupportTicketDoc>> = adminRepo.observeAllSupportTickets()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val rulesConfig: StateFlow<RulesConfig> = v2Repo.observeRulesConfig()
+        .catch { emit(RulesConfig()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), RulesConfig())
+
+    val missions: StateFlow<List<MissionDoc>> = v2Repo.observeMissions()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     fun observeThreadMessages(userId: String): Flow<List<SupportMessage>> =
         adminRepo.observeThreadMessages(userId)
 
@@ -105,6 +128,40 @@ class AdminViewModel(
     fun deleteTournament(id: String) = runAction("ম্যাচ ডিলিট করা হয়েছে।") {
         adminRepo.deleteTournament(id)
     }
+
+    fun publishMatchRoom(
+        tournament: TournamentDoc,
+        roomId: String,
+        roomPassword: String,
+        status: String
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = adminRepo.publishMatchRoom(
+                tournament = tournament,
+                roomId = roomId,
+                roomPassword = roomPassword,
+                status = status,
+                regsForMatch = registrations.value
+            )
+            _isBusy.value = false
+            res.onSuccess { count ->
+                _events.tryEmit("Room ID পাবলিশ সফল! $count জন প্লেয়ারকে নোটিফিকেশন পাঠানো হয়েছে।")
+            }.onFailure { err ->
+                _events.tryEmit(err.localizedMessage ?: "Room ID পাবলিশ করা যায়নি")
+            }
+        }
+    }
+
+    fun updateFairPlayReport(report: FairPlayReportDoc, status: String, note: String) =
+        runAction("Fair Play রিপোর্ট স্ট্যাটাস '$status' করা হয়েছে!") {
+            adminRepo.updateFairPlayReport(report, status, note)
+        }
+
+    fun replySupportTicket(ticket: SupportTicketDoc, status: String, reply: String) =
+        runAction("Support Ticket আপডেট ও রিপ্লাই পাঠানো হয়েছে!") {
+            adminRepo.replySupportTicket(ticket, status, reply)
+        }
 
     fun assignPlayerBadges(user: UserProfile, badges: List<String>) =
         runAction("${user.displayName}-এর ব্যাজ আপডেট হয়েছে!") {
@@ -239,6 +296,113 @@ class AdminViewModel(
 
     fun deletePaymentSms(trxId: String) = runAction("TrxID $trxId ডিলিট করা হয়েছে।") {
         adminRepo.deletePaymentSms(trxId)
+    }
+
+    fun saveRulesConfig(config: RulesConfig) = runAction("অ্যাপ ও ম্যাচ রুলস আপডেট হয়েছে!") {
+        v2Repo.saveRulesConfig(config)
+    }
+
+    fun saveMission(mission: MissionDoc) = runAction("মিশন '${mission.title}' সেভ হয়েছে!") {
+        v2Repo.saveMission(mission)
+    }
+
+    fun deleteMission(missionId: String) = runAction("মিশন ডিলিট হয়েছে।") {
+        v2Repo.deleteMission(missionId)
+    }
+
+    fun grantGiftBox(
+        targetUserId: String,
+        title: String,
+        rewardType: String,
+        amountBdt: Long,
+        matchId: String = "",
+        matchTitle: String = "",
+        titleId: String = ""
+    ) = runAction("গিফট বক্স সফলভাবে পাঠানো হয়েছে!") {
+        v2Repo.grantGiftBox(targetUserId, title, rewardType, amountBdt, matchId, matchTitle, titleId)
+    }
+
+    fun createCustomSpinGrant(
+        title: String,
+        targetUserId: String,
+        segments: List<SpinSegment>
+    ) = runAction("কাস্টম স্পিন সফলভাবে তৈরি ও পাঠানো হয়েছে!") {
+        v2Repo.createCustomSpinGrant(title, targetUserId, segments)
+    }
+
+    fun sendAdminNotification(
+        targetUsers: List<UserProfile>,
+        title: String,
+        body: String,
+        category: String = "PROMO"
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = v2Repo.sendAdminNotification(targetUsers, title, body, category)
+            _isBusy.value = false
+            res.onSuccess { count ->
+                _events.tryEmit("$count জন প্লেয়ারের ফোনে নোটিফিকেশন পাঠানো হয়েছে!")
+            }.onFailure { err ->
+                _events.tryEmit(err.localizedMessage ?: "নোটিফিকেশন পাঠানো যায়নি")
+            }
+        }
+    }
+
+    fun scoreMatchRegistration(
+        reg: MatchRegistration,
+        kills: Long,
+        position: Long,
+        prizeBdt: Long,
+        xpGain: Long,
+        settings: AppSettings
+    ) = runAction("${reg.ign}-এর রেজাল্ট ও প্রাইজ (৳$prizeBdt, +$xpGain XP) যোগ হয়েছে!") {
+        v2Repo.scoreMatchRegistration(reg, kills, position, prizeBdt, xpGain, settings)
+    }
+
+    fun suspendPlayerWithDuration(
+        user: UserProfile,
+        newStatus: String,
+        reason: String,
+        durationHours: Long
+    ) = runAction("${user.displayName}-এর স্ট্যাটাস আপডেট হয়েছে!") {
+        v2Repo.suspendPlayerWithDuration(user, newStatus, reason, durationHours)
+    }
+
+    fun grantPlayerTitles(user: UserProfile, titleIds: List<String>) =
+        runAction("${user.displayName}-এর টাইটেল আপডেট হয়েছে!") {
+            v2Repo.grantPlayerTitles(user, titleIds)
+        }
+
+    fun cleanupExpiredMatches(minutesAfterStart: Long) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = v2Repo.cleanupExpiredMatches(tournaments.value, minutesAfterStart)
+            _isBusy.value = false
+            res.onSuccess { count ->
+                _events.tryEmit("$count টি মেয়াদোত্তীর্ণ ম্যাচ পরিষ্কার করা হয়েছে।")
+            }.onFailure { err ->
+                _events.tryEmit(err.localizedMessage ?: "ক্লিনআপ করা যায়নি")
+            }
+        }
+    }
+
+    fun sendAdminSupportMedia(
+        chatUserId: String,
+        playerName: String,
+        mediaType: String,
+        mediaUrl: String,
+        caption: String = "",
+        durationSec: Long = 0L
+    ) = runAction("সাপোর্ট মিডিয়া পাঠানো হয়েছে!") {
+        v2Repo.sendSupportMediaMessage(
+            chatUserId = chatUserId,
+            senderName = playerName,
+            senderRole = "ADMIN",
+            mediaType = mediaType,
+            mediaUrl = mediaUrl,
+            caption = caption,
+            durationSec = durationSec
+        )
     }
 
     private fun runAction(successMsg: String, block: suspend () -> Result<Unit>) {

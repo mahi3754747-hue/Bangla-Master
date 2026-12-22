@@ -147,7 +147,12 @@ object DefaultPresets {
     )
 }
 
-fun TournamentDoc.toLegacyTournament(): Tournament {
+fun TournamentDoc.toLegacyTournament(
+    modeImageData: String = "",
+    modePresetKey: String = presetKey
+): Tournament {
+    val effectivePreset = modePresetKey.ifBlank { presetKey }.ifBlank { "br" }
+    val effectiveBannerData = modeImageData.ifBlank { bannerUrl }
     val category = when (modeId) {
         "br_match" -> GameCategory.BR_MATCH
         "clash_squad" -> GameCategory.CLASH_SQUAD
@@ -162,7 +167,7 @@ fun TournamentDoc.toLegacyTournament(): Tournament {
         title = title,
         category = category,
         gameName = gameName,
-        matchType = matchType,
+        matchType = matchType.ifBlank { "Solo" },
         mapName = mapName,
         version = version,
         scheduleLabel = scheduleLabel,
@@ -175,18 +180,43 @@ fun TournamentDoc.toLegacyTournament(): Tournament {
         isFeatured = isFeatured,
         demoRoomId = roomId,
         demoRoomPassword = roomPassword,
-        bannerRes = DefaultPresets.drawableForPreset(presetKey),
-        prizeBreakdown = listOf(
-            "1st Place (Booyah)" to "৳${(prizePool * 0.45).toInt()}",
-            "2nd Place" to "৳${(prizePool * 0.25).toInt()}",
-            "3rd Place" to "৳${(prizePool * 0.15).toInt()}",
-            "Per Kill Bonus" to "৳$perKill / Kill"
-        ),
-        rules = listOf(
-            "Mobile players only — emulators, scripts, or panel hacks lead to instant ban.",
-            "Room ID & Password unlock in My Matches 15 minutes before start.",
-            "Sit strictly in your assigned slot number or you may be kicked.",
-            "No teaming with rival squads. Match recording may be requested for top 3."
-        )
+        bannerRes = DefaultPresets.drawableForPreset(effectivePreset),
+        prizeBreakdown = prizeListText
+            .lines()
+            .mapNotNull { line ->
+                val trimmed = line.trim()
+                if (trimmed.isBlank()) null
+                else {
+                    val parts = trimmed.split(":", "-", limit = 2)
+                    if (parts.size == 2) parts[0].trim() to parts[1].trim()
+                    else "Prize" to trimmed
+                }
+            }
+            .ifEmpty {
+                listOf(
+                    "1st Place (Booyah)" to "৳${(prizePool * 0.45).toInt()}",
+                    "2nd Place" to "৳${(prizePool * 0.25).toInt()}",
+                    "3rd Place" to "৳${(prizePool * 0.15).toInt()}",
+                    "Per Kill Bonus" to "৳$perKill / Kill"
+                )
+            },
+        rules = rulesText
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .ifEmpty {
+                listOf(
+                    "Mobile players only — emulators, scripts, or panel hacks lead to instant ban.",
+                    "Room ID & Password unlock in My Matches 15 minutes before start.",
+                    "Sit strictly in your assigned slot number or you may be kicked.",
+                    "No teaming with rival squads. Match recording may be requested for top 3."
+                )
+            },
+        modeId = modeId,
+        bannerData = effectiveBannerData,
+        presetKey = effectivePreset,
+        startAtMillis = startAtMillis,
+        prizeListText = prizeListText,
+        rulesText = rulesText
     )
 }

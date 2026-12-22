@@ -28,11 +28,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,11 +51,14 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -70,29 +75,46 @@ import com.example.data.TutorialsConfig
 import com.example.data.UserProfile
 import com.example.ui.AdminViewModel
 import com.example.ui.components.AnimatedBadgeRow
+import com.example.ui.components.ModeImage
+import com.example.ui.components.encodeImageUriToDataUrl
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandGold
 import com.example.ui.theme.BrandRed
 import com.example.ui.theme.BrandTeal
+import kotlinx.coroutines.launch
 
-// --- 1. Admin Game Modes CRUD (Create / Rename / Change Image / Delete) ---
+// --- 1. Admin Game Modes CRUD (Direct Photo Upload — NO URL Field!) ---
 @Composable
 fun AdminModesTab(
     modes: List<GameModeDoc>,
     onSave: (GameModeDoc) -> Unit,
     onDelete: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val list = modes.ifEmpty { DefaultPresets.defaultModes }
     var editingId by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var subtitle by remember { mutableStateOf("") }
-    var imageUrl by remember { mutableStateOf("") }
+    var imageData by remember { mutableStateOf("") }
+    var isEncoding by remember { mutableStateOf(false) }
+    var uploadError by remember { mutableStateOf("") }
     var presetKey by remember { mutableStateOf("br") }
     var accentIndex by remember { mutableLongStateOf(0L) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
-            imageUrl = uri.toString()
+            uploadError = ""
+            isEncoding = true
+            scope.launch {
+                val encoded = encodeImageUriToDataUrl(context, uri)
+                isEncoding = false
+                if (!encoded.isNullOrBlank()) {
+                    imageData = encoded
+                } else {
+                    uploadError = "ছবি প্রসেস করা যায়নি, অন্য ছবি চেষ্টা করুন।"
+                }
+            }
         }
     }
 
@@ -112,17 +134,74 @@ fun AdminModesTab(
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
+                    Text(
+                        "এখানে যে ছবি আপলোড করবেন, সেটিই সব ইউজারের ফোনে মোড কার্ডে এবং এই মোডের সব ম্যাচে দেখাবে।",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Mode Name (e.g. BR Match)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(value = subtitle, onValueChange = { subtitle = it }, label = { Text("Subtitle") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(value = imageUrl, onValueChange = { imageUrl = it }, label = { Text("Custom Mode Image URL (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+
+                    // Direct Photo Preview Box
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                            .clickable(enabled = !isEncoding) {
+                                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ModeImage(
+                            imageData = imageData,
+                            presetKey = presetKey,
+                            contentDescription = "Mode preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().height(140.dp)
+                        )
+                        if (isEncoding) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(140.dp).background(Color.Black.copy(alpha = 0.55f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("ছবি অপটিমাইজ হচ্ছে...", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        } else if (imageData.isNotBlank()) {
+                            IconButton(
+                                onClick = { imageData = "" },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.Black.copy(alpha = 0.55f))
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Remove photo", tint = Color.White)
+                            }
+                        }
+                    }
+
+                    if (uploadError.isNotBlank()) {
+                        Text(uploadError, fontSize = 11.5.sp, color = BrandRed)
+                    }
+
                     OutlinedButton(
                         onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        modifier = Modifier.fillMaxWidth()
+                        enabled = !isEncoding,
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
                         Icon(Icons.Rounded.PhotoLibrary, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Pick Image from Gallery (Zero Permission)")
+                        Text(if (imageData.startsWith("data:image")) "নতুন ছবি পরিবর্তন করুন" else "গ্যালারি থেকে ছবি আপলোড করুন")
                     }
+
+                    Text("ডিফল্ট থিম ব্যাকআপ:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         DefaultPresets.modePresetOptions.forEach { (key, label) ->
                             FilterChip(
@@ -158,25 +237,29 @@ fun AdminModesTab(
                                             id = safeId,
                                             title = title.trim(),
                                             subtitle = subtitle.trim(),
-                                            imageUrl = imageUrl.trim(),
+                                            imageUrl = imageData.trim(),
                                             presetKey = presetKey,
                                             accentIndex = accentIndex,
                                             sortOrder = list.size.toLong(),
                                             active = true
                                         )
                                     )
-                                    editingId = ""; title = ""; subtitle = ""; imageUrl = ""
+                                    editingId = ""; title = ""; subtitle = ""; imageData = ""; uploadError = ""
                                 }
                             },
+                            enabled = !isEncoding && title.isNotBlank(),
                             colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).height(48.dp)
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null)
                             Spacer(Modifier.width(4.dp))
                             Text(if (editingId.isBlank()) "Save Mode" else "Update Mode")
                         }
                         if (editingId.isNotBlank()) {
-                            OutlinedButton(onClick = { editingId = ""; title = ""; subtitle = ""; imageUrl = "" }) {
+                            OutlinedButton(
+                                onClick = { editingId = ""; title = ""; subtitle = ""; imageData = ""; uploadError = "" },
+                                modifier = Modifier.height(48.dp)
+                            ) {
                                 Text("Cancel")
                             }
                         }
@@ -192,18 +275,29 @@ fun AdminModesTab(
                 modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    ModeImage(
+                        imageData = mode.imageUrl,
+                        presetKey = mode.presetKey,
+                        contentDescription = mode.title,
+                        modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp))
+                    )
+                    Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(mode.title, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
-                        Text("${mode.subtitle} • Preset: ${mode.presetKey}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "${mode.subtitle} • ${if (mode.imageUrl.startsWith("data:image")) "Uploaded Photo" else "Preset: ${mode.presetKey}"}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     OutlinedButton(onClick = {
                         editingId = mode.id
                         title = mode.title
                         subtitle = mode.subtitle
-                        imageUrl = mode.imageUrl
+                        imageData = mode.imageUrl
                         presetKey = mode.presetKey
                         accentIndex = mode.accentIndex
                     }) {
@@ -218,7 +312,7 @@ fun AdminModesTab(
     }
 }
 
-// --- 2. Admin Matches / Tournaments CRUD ---
+// --- 2. Admin Matches / Tournaments CRUD (Mandatory Solo/Duo/Squad + Inherits Mode Photo) ---
 @Composable
 fun AdminMatchesCrudTab(
     modes: List<GameModeDoc>,
@@ -228,16 +322,17 @@ fun AdminMatchesCrudTab(
 ) {
     val availableModes = modes.ifEmpty { DefaultPresets.defaultModes }
     var title by remember { mutableStateOf("") }
-    var selectedMode by remember { mutableStateOf(availableModes.first()) }
+    var selectedMode by remember(availableModes) { mutableStateOf(availableModes.first()) }
+    var selectedFormat by remember { mutableStateOf("Squad") }
     var mapName by remember { mutableStateOf("Bermuda") }
     var schedule by remember { mutableStateOf("Today • 09:00 PM") }
     var entryFee by remember { mutableStateOf("30") }
     var prizePool by remember { mutableStateOf("2000") }
     var perKill by remember { mutableStateOf("20") }
     var totalSlots by remember { mutableStateOf("48") }
-    var roomId by remember { mutableStateOf("") }
-    var roomPass by remember { mutableStateOf("") }
-    var isLive by remember { mutableStateOf(false) }
+
+    val formatOptions = listOf("Solo", "Duo", "Squad")
+    val modeById = remember(availableModes) { availableModes.associateBy { it.id } }
 
     LazyColumn(
         contentPadding = PaddingValues(14.dp),
@@ -249,32 +344,90 @@ fun AdminMatchesCrudTab(
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Create / Publish New Match", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("Create / Publish New Match", fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
+                    Text(
+                        "ম্যাচের আলাদা ছবি দেওয়া লাগবে না — সিলেক্ট করা মোডের ছবিই অটোমেটিক দেখাবে। Room ID দেওয়ার জন্য আলাদা 'Room ID' ট্যাব ব্যবহার করুন।",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    // Live Mode Banner Preview
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(100.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    ) {
+                        ModeImage(
+                            imageData = selectedMode.imageUrl,
+                            presetKey = selectedMode.presetKey,
+                            contentDescription = selectedMode.title,
+                            modifier = Modifier.fillMaxWidth().height(100.dp)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.Black.copy(alpha = 0.65f),
+                            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                        ) {
+                            Text(
+                                "Inherited Photo: ${selectedMode.title}",
+                                color = Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Match Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+
+                    Text("গেম মোড সিলেক্ট করুন:", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         availableModes.forEach { m ->
                             FilterChip(selected = selectedMode.id == m.id, onClick = { selectedMode = m }, label = { Text(m.title) })
                         }
                     }
+
+                    Text("ম্যাচ ফরম্যাট (বাধ্যতামূলক):", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        formatOptions.forEach { fmt ->
+                            FilterChip(
+                                selected = selectedFormat == fmt,
+                                onClick = { selectedFormat = fmt },
+                                label = { Text(fmt, fontWeight = FontWeight.Bold) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = BrandBlue.copy(alpha = 0.08f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = when (selectedFormat) {
+                                "Solo" -> "Solo: ১টি অ্যাকাউন্টে ১ জন রেজিস্ট্রেশন করতে পারবে (১x এন্ট্রি ফি)।"
+                                "Duo" -> "Duo: প্লেয়াররা Solo (১x ফি) অথবা Duo (২x ফি) হিসেবে জয়েন করতে পারবে।"
+                                else -> "Squad: প্লেয়াররা Solo (১x), Duo (২x) অথবা Squad (৪x ফি) হিসেবে জয়েন করতে পারবে।"
+                            },
+                            fontSize = 11.5.sp,
+                            color = BrandBlue,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = mapName, onValueChange = { mapName = it }, label = { Text("Map") }, modifier = Modifier.weight(1f), singleLine = true)
                         OutlinedTextField(value = schedule, onValueChange = { schedule = it }, label = { Text("Time") }, modifier = Modifier.weight(1f), singleLine = true)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = entryFee, onValueChange = { entryFee = it }, label = { Text("Entry ৳") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(value = entryFee, onValueChange = { entryFee = it }, label = { Text("1 Player Fee ৳") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
                         OutlinedTextField(value = prizePool, onValueChange = { prizePool = it }, label = { Text("Prize ৳") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
                         OutlinedTextField(value = perKill, onValueChange = { perKill = it }, label = { Text("Kill ৳") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = totalSlots, onValueChange = { totalSlots = it }, label = { Text("Slots") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
-                        OutlinedTextField(value = roomId, onValueChange = { roomId = it }, label = { Text("Room ID") }, modifier = Modifier.weight(1f), singleLine = true)
-                        OutlinedTextField(value = roomPass, onValueChange = { roomPass = it }, label = { Text("Pass") }, modifier = Modifier.weight(1f), singleLine = true)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Text("Mark as LIVE Room", fontWeight = FontWeight.Medium)
-                        Switch(checked = isLive, onCheckedChange = { isLive = it })
-                    }
+                    OutlinedTextField(value = totalSlots, onValueChange = { totalSlots = it }, label = { Text("Total Slots") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
+
                     Button(
                         onClick = {
                             if (title.isNotBlank()) {
@@ -284,41 +437,61 @@ fun AdminMatchesCrudTab(
                                         title = title.trim(),
                                         modeId = selectedMode.id,
                                         modeTitle = selectedMode.title,
+                                        matchType = selectedFormat,
                                         mapName = mapName.trim(),
                                         scheduleLabel = schedule.trim(),
                                         entryFee = entryFee.toLongOrNull() ?: 20L,
                                         prizePool = prizePool.toLongOrNull() ?: 1000L,
                                         perKill = perKill.toLongOrNull() ?: 10L,
                                         totalSlots = totalSlots.toLongOrNull() ?: 48L,
-                                        roomId = roomId.trim(),
-                                        roomPassword = roomPass.trim(),
-                                        isLive = isLive,
-                                        status = if (isLive) "LIVE" else "UPCOMING",
+                                        roomId = "",
+                                        roomPassword = "",
+                                        isLive = false,
+                                        status = "UPCOMING",
+                                        bannerUrl = "",
                                         presetKey = selectedMode.presetKey
                                     )
                                 )
-                                title = ""; roomId = ""; roomPass = ""
+                                title = ""
                             }
                         },
+                        enabled = title.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
-                        Text("Publish Match")
+                        Text("Publish $selectedFormat Match", fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
         items(tournaments, key = { it.id.ifBlank { it.docId } }) { doc ->
+            val parentMode = modeById[doc.modeId]
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
             ) {
-                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ModeImage(
+                        imageData = parentMode?.imageUrl.orEmpty(),
+                        presetKey = parentMode?.presetKey ?: doc.presetKey,
+                        contentDescription = doc.title,
+                        modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp))
+                    )
+                    Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(doc.title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("${doc.modeTitle} • Prize ৳${doc.prizePool} • Entry ৳${doc.entryFee} • ${doc.status}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "${doc.modeTitle} • ${doc.matchType.uppercase()} • Prize ৳${doc.prizePool} • Fee ৳${doc.entryFee}",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Status: ${doc.status} • Slots: ${doc.filledSlots}/${doc.totalSlots}",
+                            fontSize = 11.sp,
+                            color = if (doc.status == "LIVE") BrandTeal else BrandBlue
+                        )
                     }
                     IconButton(onClick = { onDelete(doc.id) }) {
                         Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = BrandRed)

@@ -47,9 +47,12 @@ import com.example.data.MatchRegistration
 import com.example.data.Tournament
 import com.example.data.TournamentDoc
 import com.example.data.toLegacyTournament
+import com.example.ui.components.AnimatedMatchCountdown
+import com.example.ui.components.ModeImage
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandGold
 import com.example.ui.theme.BrandTeal
+import com.example.ui.theme.BrandViolet
 import com.example.ui.theme.DisplayFontFamily
 
 /**
@@ -61,10 +64,15 @@ fun ModeMatchesScreen(
     allTournaments: List<TournamentDoc>,
     registrations: List<MatchRegistration>,
     onTournamentClick: (Tournament) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    matchAutoDeleteMinutes: Long = 5L
 ) {
     BackHandler(onBack = onBack)
-    val filtered = allTournaments.filter { it.modeId == mode.id }
+    val nowMillis = System.currentTimeMillis()
+    val filtered = allTournaments.filter { doc ->
+        doc.modeId == mode.id &&
+            (doc.startAtMillis <= 0L || nowMillis <= doc.startAtMillis + matchAutoDeleteMinutes.coerceAtLeast(1L) * 60_000L)
+    }
     val joinedIds = registrations.map { it.tournamentId }.toSet()
 
     Column(
@@ -116,25 +124,20 @@ fun ModeMatchesScreen(
                             .fillMaxWidth()
                             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
                             .clip(RoundedCornerShape(18.dp))
-                            .clickable { onTournamentClick(doc.toLegacyTournament()) }
+                            .clickable {
+                                onTournamentClick(doc.toLegacyTournament(modeImageData = mode.imageUrl, modePresetKey = mode.presetKey))
+                            }
                     ) {
                         Column {
-                            Box(modifier = Modifier.fillMaxWidth().height(126.dp)) {
-                                if (doc.bannerUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = doc.bannerUrl,
-                                        contentDescription = doc.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Image(
-                                        painter = painterResource(id = DefaultPresets.drawableForPreset(doc.presetKey)),
-                                        contentDescription = doc.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
+                            Box(modifier = Modifier.fillMaxWidth().height(136.dp)) {
+                                // Always inherit parent Game Mode's uploaded photo (4th screenshot requirement)
+                                ModeImage(
+                                    imageData = mode.imageUrl,
+                                    presetKey = mode.presetKey.ifBlank { doc.presetKey },
+                                    contentDescription = doc.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                                 Row(
                                     modifier = Modifier
                                         .align(Alignment.TopStart)
@@ -146,7 +149,19 @@ fun ModeMatchesScreen(
                                         color = if (doc.isLive) BrandTeal else BrandBlue
                                     ) {
                                         Text(
-                                            text = if (doc.isLive) "LIVE" else "UPCOMING",
+                                            text = if (doc.isLive) "LIVE" else doc.status.ifBlank { "UPCOMING" },
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = BrandViolet
+                                    ) {
+                                        Text(
+                                            text = doc.matchType.ifBlank { "SQUAD" }.uppercase(),
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
@@ -204,6 +219,11 @@ fun ModeMatchesScreen(
                                     text = "${doc.filledSlots} / ${doc.totalSlots} slots filled",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                AnimatedMatchCountdown(
+                                    startAtMillis = doc.startAtMillis,
+                                    fallbackSchedule = doc.scheduleLabel
                                 )
                             }
                         }

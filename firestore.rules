@@ -56,7 +56,22 @@ service cloud.firestore {
       return data.userId == userId &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
         data.email is string && data.email.size() <= 120 &&
-        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 250000)) &&
+        (!('bannerUrl' in data) || (data.bannerUrl is string && data.bannerUrl.size() <= 250000)) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 240)) &&
+        (!('profileStatus' in data) || (data.profileStatus is string && data.profileStatus.size() <= 40)) &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 30)) &&
+        (!('recoveryEmail' in data) || (data.recoveryEmail is string && data.recoveryEmail.size() <= 120)) &&
+        (!('backupPasswordHash' in data) || (data.backupPasswordHash is string && data.backupPasswordHash.size() <= 200)) &&
+        (!('recoveryEmailVerified' in data) || data.recoveryEmailVerified is bool) &&
+        (!('phoneVerified' in data) || data.phoneVerified is bool) &&
+        (!('backupSetupDone' in data) || data.backupSetupDone is bool) &&
+        (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 100000)) &&
+        (!('xp' in data) || (data.xp is int && data.xp >= 0 && data.xp <= 10000000)) &&
+        (!('level' in data) || (data.level is int && data.level >= 1 && data.level <= 10000)) &&
+        (!('equippedTitle' in data) || (data.equippedTitle is string && data.equippedTitle.size() <= 40)) &&
+        (!('earnedTitles' in data) || (data.earnedTitles is list && data.earnedTitles.size() <= 20)) &&
+        (!('lastActiveAtMillis' in data) || (data.lastActiveAtMillis is int && data.lastActiveAtMillis >= 0)) &&
         data.ign is string && data.ign.size() <= 40 &&
         data.ffUid is string && data.ffUid.size() <= 30 &&
         (!('mobileNumber' in data) || (data.mobileNumber is string && data.mobileNumber.size() <= 25)) &&
@@ -78,7 +93,10 @@ service cloud.firestore {
         (!('lastSpinDate' in data) || (data.lastSpinDate is string && data.lastSpinDate.size() <= 20)) &&
         (!('accountStatus' in data) || data.accountStatus in ['ACTIVE', 'SUSPENDED', 'BANNED']) &&
         (!('statusReason' in data) || (data.statusReason is string && data.statusReason.size() <= 200)) &&
-        (!('suspendedUntil' in data) || (data.suspendedUntil is int && data.suspendedUntil >= 0));
+        (!('suspendedUntil' in data) || (data.suspendedUntil is int && data.suspendedUntil >= 0)) &&
+        (!('bestRank' in data) || (data.bestRank is string && data.bestRank.size() <= 40)) &&
+        (!('seasonPoints' in data) || (data.seasonPoints is int && data.seasonPoints >= 0 && data.seasonPoints <= 10000000)) &&
+        (!('seasonMonth' in data) || (data.seasonMonth is string && data.seasonMonth.size() <= 20));
     }
 
     function isAccountActive(userId) {
@@ -102,7 +120,18 @@ service cloud.firestore {
         data.ffUid is string && data.ffUid.size() >= 5 && data.ffUid.size() <= 30 &&
         data.status in ['REGISTERED', 'LIVE', 'COMPLETED'] &&
         data.roomId is string && data.roomId.size() <= 40 &&
-        data.roomPassword is string && data.roomPassword.size() <= 40;
+        data.roomPassword is string && data.roomPassword.size() <= 40 &&
+        (!('teamMode' in data) || data.teamMode in ['SOLO', 'DUO', 'SQUAD']) &&
+        (!('playerCount' in data) || (data.playerCount is int && data.playerCount >= 1 && data.playerCount <= 4)) &&
+        (!('totalFeePaid' in data) || (data.totalFeePaid is int && data.totalFeePaid >= 0 && data.totalFeePaid <= 200000)) &&
+        (!('teammatesSummary' in data) || (data.teammatesSummary is string && data.teammatesSummary.size() <= 300)) &&
+        (!('payerUsername' in data) || (data.payerUsername is string && data.payerUsername.size() <= 40)) &&
+        (!('userBadges' in data) || (data.userBadges is list && data.userBadges.size() <= 12)) &&
+        (!('equippedTitle' in data) || (data.equippedTitle is string && data.equippedTitle.size() <= 40)) &&
+        (!('killsAwarded' in data) || (data.killsAwarded is int && data.killsAwarded >= 0 && data.killsAwarded <= 500)) &&
+        (!('positionAwarded' in data) || (data.positionAwarded is int && data.positionAwarded >= 0 && data.positionAwarded <= 200)) &&
+        (!('prizeAwarded' in data) || (data.prizeAwarded is int && data.prizeAwarded >= 0 && data.prizeAwarded <= 1000000)) &&
+        (!('freeTicketUsed' in data) || data.freeTicketUsed is bool);
     }
 
     function isValidWalletTransaction(data, userId) {
@@ -123,6 +152,10 @@ service cloud.firestore {
         data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
         data.body is string && data.body.size() >= 1 && data.body.size() <= 300 &&
         data.category in ['ROOM', 'MATCH', 'WALLET', 'PROMO', 'BADGE', 'SUPPORT', 'SPIN'] &&
+        (!('roomId' in data) || (data.roomId is string && data.roomId.size() <= 40)) &&
+        (!('roomPassword' in data) || (data.roomPassword is string && data.roomPassword.size() <= 40)) &&
+        (!('tournamentId' in data) || (data.tournamentId is string && data.tournamentId.size() <= 100)) &&
+        (!('actionUrl' in data) || (data.actionUrl is string && data.actionUrl.size() <= 300)) &&
         data.unread is bool;
     }
 
@@ -160,7 +193,14 @@ service cloud.firestore {
         (!('nagadNumber' in data) || (data.nagadNumber is string && data.nagadNumber.size() <= 25)) &&
         (!('rocketNumber' in data) || (data.rocketNumber is string && data.rocketNumber.size() <= 25)) &&
         (!('winnersTickerText' in data) || (data.winnersTickerText is string && data.winnersTickerText.size() <= 400)) &&
-        (!('referralBonus' in data) || (data.referralBonus is int && data.referralBonus >= 0 && data.referralBonus <= 500));
+        (!('referralBonus' in data) || (data.referralBonus is int && data.referralBonus >= 0 && data.referralBonus <= 500)) &&
+        (!('welcomeBonusEnabled' in data) || data.welcomeBonusEnabled is bool) &&
+        (!('welcomeBonusAmount' in data) || (data.welcomeBonusAmount is int && data.welcomeBonusAmount >= 0 && data.welcomeBonusAmount <= 5000)) &&
+        (!('topBannerUrl' in data) || (data.topBannerUrl is string && data.topBannerUrl.size() <= 250000)) &&
+        (!('topBannerLink' in data) || (data.topBannerLink is string && data.topBannerLink.size() <= 300)) &&
+        (!('xpPerLevel' in data) || (data.xpPerLevel is int && data.xpPerLevel >= 50 && data.xpPerLevel <= 10000)) &&
+        (!('levelUpRewardBdt' in data) || (data.levelUpRewardBdt is int && data.levelUpRewardBdt >= 0 && data.levelUpRewardBdt <= 5000)) &&
+        (!('matchAutoDeleteMinutes' in data) || (data.matchAutoDeleteMinutes is int && data.matchAutoDeleteMinutes >= 1 && data.matchAutoDeleteMinutes <= 120));
     }
 
     function isValidGameMode(data) {
@@ -168,7 +208,7 @@ service cloud.firestore {
         data.title is string && data.title.size() >= 1 && data.title.size() <= 50 &&
         data.subtitle is string && data.subtitle.size() <= 80 &&
         data.accentIndex is int && data.accentIndex >= 0 && data.accentIndex <= 10 &&
-        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 600)) &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 250000)) &&
         (!('presetKey' in data) || (data.presetKey is string && data.presetKey.size() <= 40)) &&
         data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
         data.active is bool;
@@ -195,6 +235,15 @@ service cloud.firestore {
       return data.userId == userId &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
         data.ign is string && data.ign.size() <= 40 &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 30)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 250000)) &&
+        (!('bannerUrl' in data) || (data.bannerUrl is string && data.bannerUrl.size() <= 250000)) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 240)) &&
+        (!('profileStatus' in data) || (data.profileStatus is string && data.profileStatus.size() <= 40)) &&
+        (!('equippedTitle' in data) || (data.equippedTitle is string && data.equippedTitle.size() <= 40)) &&
+        (!('earnedTitles' in data) || (data.earnedTitles is list && data.earnedTitles.size() <= 20)) &&
+        (!('level' in data) || (data.level is int && data.level >= 1 && data.level <= 10000)) &&
+        (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 100000)) &&
         (!('badges' in data) || (data.badges is list && data.badges.size() <= 12)) &&
         data.totalMatches is int && data.totalMatches >= 0 && data.totalMatches <= 100000 &&
         data.totalKills is int && data.totalKills >= 0 && data.totalKills <= 1000000 &&
@@ -220,9 +269,48 @@ service cloud.firestore {
             isValidTimestamp(incoming().updatedAt)) ||
           (docId == 'tutorials' &&
             incoming().items is list && incoming().items.size() <= 20 &&
+            isValidTimestamp(incoming().updatedAt)) ||
+          (docId == 'rules' &&
+            incoming().appRules is list && incoming().appRules.size() <= 30 &&
+            incoming().matchRules is list && incoming().matchRules.size() <= 30 &&
             isValidTimestamp(incoming().updatedAt))
         );
       allow delete: if false;
+    }
+
+    // --- /usernames/{usernameLower} (Global unique username reservation) ---
+    match /usernames/{usernameLower} {
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        usernameLower.size() >= 3 && usernameLower.size() <= 24 &&
+        usernameLower.matches('^[a-z0-9._]+$') &&
+        incoming().userId == request.auth.uid &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isSignedIn() &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == request.auth.uid &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+    }
+
+    // --- /missions/{missionId} (Admin-defined XP & Prize Missions) ---
+    match /missions/{missionId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(missionId) &&
+        incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 80 &&
+        incoming().missionType in ['XP', 'PRIZE'] &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin();
+    }
+
+    // --- /customSpins/{spinId} (Admin-granted Custom Spin Wheels) ---
+    match /customSpins/{spinId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(spinId) &&
+        incoming().active is bool &&
+        incoming().segments is list && incoming().segments.size() >= 1 && incoming().segments.size() <= 12;
+      allow delete: if isAdmin();
     }
 
     // --- /gameModes/{modeId} ---
@@ -235,8 +323,84 @@ service cloud.firestore {
     // --- /tournaments/{tournamentId} ---
     match /tournaments/{tournamentId} {
       allow get, list: if isSignedIn();
-      allow create, update: if isAdmin() && isValidId(tournamentId) && isValidTournamentDoc(incoming());
+      allow create: if isAdmin() && isValidId(tournamentId) && isValidTournamentDoc(incoming());
+      allow update: if (
+        (isAdmin() && isValidId(tournamentId) && isValidTournamentDoc(incoming())) ||
+        (isSignedIn() &&
+          isValidId(tournamentId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['filledSlots', 'updatedAt']) &&
+          incoming().filledSlots is int &&
+          incoming().filledSlots > existing().filledSlots &&
+          incoming().filledSlots <= existing().totalSlots &&
+          (incoming().filledSlots - existing().filledSlots) <= 4 &&
+          isValidTimestamp(incoming().updatedAt))
+      );
       allow delete: if isAdmin() && isValidId(tournamentId);
+    }
+
+    // --- /teams/{teamId} (Squad Creation & Team Recruitment) ---
+    match /teams/{teamId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() &&
+        isValidId(teamId) &&
+        (incoming().get('captainUid', '') == request.auth.uid || incoming().get('leaderUid', '') == request.auth.uid) &&
+        incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 40 &&
+        incoming().tag is string && incoming().tag.size() >= 1 && incoming().tag.size() <= 10 &&
+        incoming().memberUids is list && incoming().memberUids.size() >= 1 && incoming().memberUids.size() <= 4 &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isSignedIn() &&
+        isValidId(teamId) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          existing().get('captainUid', '') == request.auth.uid ||
+          existing().get('leaderUid', '') == request.auth.uid ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['captainUid', 'leaderUid', 'memberUids', 'memberNames', 'updatedAt']) &&
+            incoming().memberUids is list && incoming().memberUids.size() <= 4)
+        );
+      allow delete: if isSignedIn() && (
+        isAdmin() ||
+        existing().get('captainUid', '') == request.auth.uid ||
+        existing().get('leaderUid', '') == request.auth.uid
+      );
+    }
+
+    // --- /fairPlayReports/{reportId} (Player Anti-Cheat / Fair Play Reports) ---
+    match /fairPlayReports/{reportId} {
+      allow get: if isSignedIn() && (isAdmin() || resource.data.reporterUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(reportId) &&
+        incoming().reporterUid == request.auth.uid &&
+        incoming().suspectUid is string && incoming().suspectUid.size() >= 5 && incoming().suspectUid.size() <= 30 &&
+        incoming().category is string && incoming().category.size() >= 2 && incoming().category.size() <= 60 &&
+        incoming().description is string && incoming().description.size() >= 5 && incoming().description.size() <= 600 &&
+        incoming().status == 'OPEN' &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin();
+    }
+
+    // --- /supportTickets/{ticketId} (Formal Admin Support Tickets / Complaints) ---
+    match /supportTickets/{ticketId} {
+      allow get: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(ticketId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().subject is string && incoming().subject.size() >= 3 && incoming().subject.size() <= 100 &&
+        incoming().message is string && incoming().message.size() >= 5 && incoming().message.size() <= 1000 &&
+        incoming().status == 'OPEN' &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin();
     }
 
     // --- /publicLeaderboard/{userId} (No PII: no email/mobile) ---
@@ -272,6 +436,9 @@ service cloud.firestore {
           incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 1000 &&
           incoming().senderRole in ['PLAYER', 'ADMIN'] &&
           (incoming().senderRole == 'PLAYER' || isAdmin()) &&
+          (!('mediaType' in incoming()) || incoming().mediaType in ['TEXT', 'PHOTO', 'VIDEO', 'VOICE']) &&
+          (!('mediaUrl' in incoming()) || (incoming().mediaUrl is string && incoming().mediaUrl.size() <= 250000)) &&
+          (!('mediaDurationSec' in incoming()) || (incoming().mediaDurationSec is int && incoming().mediaDurationSec >= 0 && incoming().mediaDurationSec <= 600)) &&
           isValidTimestamp(incoming().createdAt);
         allow update, delete: if false;
       }
@@ -326,8 +493,9 @@ service cloud.firestore {
       allow list: if isAdmin();
     }
 
+    // --- CollectionGroup read access for public Match Roster & Admin Panel queues ---
     match /{path=**}/registrations/{registrationId} {
-      allow list: if isAdmin();
+      allow list: if isSignedIn();
     }
 
     // --- /users/{userId} ---
@@ -344,12 +512,16 @@ service cloud.firestore {
           'referralCode', 'createdAt', 'updatedAt'
         ]) &&
         incoming().keys().hasOnly([
-          'userId', 'displayName', 'email', 'photoUrl', 'ign', 'ffUid', 'mobileNumber', 'teamName',
+          'userId', 'displayName', 'email', 'photoUrl', 'bannerUrl', 'bio', 'profileStatus',
+          'username', 'recoveryEmail', 'backupPasswordHash', 'recoveryEmailVerified', 'phoneVerified', 'backupSetupDone',
+          'ign', 'ffUid', 'mobileNumber', 'teamName',
           'walletBalance', 'depositBalance', 'winningBalance',
           'totalMatches', 'totalKills', 'totalWins', 'totalEarnings',
           'referralCode', 'rulesAccepted', 'signatureText', 'signatureDate',
           'badges', 'referredBy', 'referralCount', 'lastSpinDate',
           'accountStatus', 'statusReason', 'suspendedUntil',
+          'bestRank', 'seasonPoints', 'seasonMonth',
+          'rating', 'xp', 'level', 'equippedTitle', 'earnedTitles', 'lastActiveAtMillis',
           'createdAt', 'updatedAt'
         ]) &&
         (!('badges' in incoming()) || incoming().badges.size() == 0) &&
@@ -367,12 +539,16 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         isValidTimestamp(incoming().updatedAt) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'photoUrl', 'ign', 'ffUid', 'mobileNumber', 'teamName',
+          'displayName', 'photoUrl', 'bannerUrl', 'bio', 'profileStatus',
+          'username', 'recoveryEmail', 'backupPasswordHash', 'recoveryEmailVerified', 'phoneVerified', 'backupSetupDone',
+          'ign', 'ffUid', 'mobileNumber', 'teamName',
           'walletBalance', 'depositBalance', 'winningBalance',
           'totalMatches', 'totalKills', 'totalWins', 'totalEarnings',
           'rulesAccepted', 'signatureText', 'signatureDate',
           'badges', 'referredBy', 'referralCount', 'lastSpinDate',
           'accountStatus', 'statusReason', 'suspendedUntil',
+          'bestRank', 'seasonPoints', 'seasonMonth',
+          'rating', 'xp', 'level', 'equippedTitle', 'earnedTitles', 'lastActiveAtMillis',
           'updatedAt'
         ]) &&
         (!incoming().diff(existing()).affectedKeys().hasAny(['badges', 'accountStatus', 'statusReason', 'suspendedUntil']) || isAdmin());
@@ -409,7 +585,9 @@ service cloud.firestore {
             incoming().tournamentId == existing().tournamentId &&
             incoming().createdAt == existing().createdAt &&
             isValidTimestamp(incoming().updatedAt) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['roomId', 'roomPassword', 'status', 'updatedAt']))
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'roomId', 'roomPassword', 'status', 'killsAwarded', 'positionAwarded', 'prizeAwarded', 'updatedAt'
+            ]))
         );
 
         allow delete: if isOwner(userId) && isValidId(registrationId);
@@ -458,7 +636,44 @@ service cloud.firestore {
           isValidTimestamp(incoming().updatedAt) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['unread', 'updatedAt']);
 
-        allow delete: if isOwner(userId) && isValidId(notificationId);
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(notificationId);
+      }
+
+      // --- /users/{userId}/missionClaims/{missionId} ---
+      match /missionClaims/{missionId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+          isValidId(missionId) &&
+          incoming().userId == userId &&
+          incoming().missionId == missionId &&
+          isValidTimestamp(incoming().claimedAt);
+        allow update, delete: if false;
+      }
+
+      // --- /users/{userId}/giftBoxes/{boxId} ---
+      match /giftBoxes/{boxId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isAdmin() && incoming().userId == userId;
+        allow update: if isAdmin() || (
+          isOwner(userId) &&
+          existing().opened == false &&
+          incoming().opened == true &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['opened'])
+        );
+        allow delete: if isAdmin();
+      }
+
+      // --- /users/{userId}/freeTickets/{ticketId} ---
+      match /freeTickets/{ticketId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if (isOwner(userId) || isAdmin()) && incoming().userId == userId;
+        allow update: if isAdmin() || (
+          isOwner(userId) &&
+          existing().used == false &&
+          incoming().used == true &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['used'])
+        );
+        allow delete: if isAdmin();
       }
 
       // --- /users/{userId}/topupOrders/{orderId} ---

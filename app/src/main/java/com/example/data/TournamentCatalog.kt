@@ -32,7 +32,13 @@ data class Tournament(
     val demoRoomPassword: String,
     @DrawableRes val bannerRes: Int,
     val prizeBreakdown: List<Pair<String, String>>,
-    val rules: List<String>
+    val rules: List<String>,
+    val modeId: String = "",
+    val bannerData: String = "",
+    val presetKey: String = "br",
+    val startAtMillis: Long = 0L,
+    val prizeListText: String = "",
+    val rulesText: String = ""
 )
 
 data class TopUpPackage(

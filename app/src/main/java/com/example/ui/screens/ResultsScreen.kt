@@ -35,9 +35,20 @@ import com.example.ui.theme.LightChipLavender
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import com.example.ui.theme.BrandBlue
+
 @Composable
 fun ResultsScreen(
-    onEmptyChipTap: (String) -> Unit
+    onEmptyChipTap: (String) -> Unit,
+    onOpenSeasonalRanking: () -> Unit = {}
 ) {
     val chips = remember {
         listOf("BR Match", "Clash Squad", "CS 2 Vs 2", "CS 1 Vs 1", "Lone Wolf")
@@ -61,6 +72,21 @@ fun ResultsScreen(
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = TextPrimary
             )
+        }
+
+        Button(
+            onClick = onOpenSeasonalRanking,
+            colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .height(48.dp)
+                .testTag("results_seasonal_ranking_button")
+        ) {
+            Icon(Icons.Rounded.EmojiEvents, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Seasonal & Team Ranking দেখুন", fontWeight = FontWeight.Bold)
         }
 
         // Gold selected chip + lavender unselected chips matching screenshot 5

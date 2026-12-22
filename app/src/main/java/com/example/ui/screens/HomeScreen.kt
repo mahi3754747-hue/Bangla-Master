@@ -25,10 +25,19 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,8 +62,10 @@ import com.example.data.DefaultPresets
 import com.example.data.GameModeDoc
 import com.example.data.TournamentDoc
 import com.example.data.TutorialVideoItem
+import com.example.ui.components.ModeImage
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandGold
+import com.example.ui.theme.BrandRed
 import com.example.ui.theme.BrandTeal
 import com.example.ui.theme.BrandViolet
 import com.example.ui.theme.DisplayFontFamily
@@ -75,11 +86,24 @@ fun HomeScreen(
     onModeClick: (GameModeDoc) -> Unit,
     onDailySpinClick: () -> Unit,
     onAiHubClick: () -> Unit,
-    onTopUpClick: () -> Unit
+    onTopUpClick: () -> Unit,
+    onSeasonalRankingClick: () -> Unit = {},
+    onSquadsClick: () -> Unit = {},
+    onProProfileClick: () -> Unit = {},
+    onFairPlayClick: () -> Unit = {},
+    onTicketsClick: () -> Unit = {},
+    onMissionsClick: () -> Unit = {},
+    topBannerUrl: String = "",
+    topBannerLink: String = "",
+    matchAutoDeleteMinutes: Long = 5L
 ) {
     val context = LocalContext.current
     val isDark = LocalBmIsDark.current
     val lang = LocalBmLanguage.current
+    val nowMillis = System.currentTimeMillis()
+    val visibleTournaments = tournaments.filter { doc ->
+        doc.startAtMillis <= 0L || nowMillis <= (doc.startAtMillis + matchAutoDeleteMinutes.coerceAtLeast(1L) * 60_000L)
+    }
 
     val pagerItems = tutorials.ifEmpty { com.example.data.TutorialsConfig.defaultItems() }
     val pagerState = rememberPagerState(pageCount = { pagerItems.size })
@@ -106,6 +130,37 @@ fun HomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 0. Optional Admin-Controlled Top Banner (direct photo upload + clickable link)
+        if (topBannerUrl.isNotBlank()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable {
+                            val link = topBannerLink.trim()
+                            if (link.startsWith("http://") || link.startsWith("https://")) {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+                                }
+                            }
+                        }
+                        .testTag("home_admin_top_banner")
+                ) {
+                    ModeImage(
+                        imageData = topBannerUrl,
+                        presetKey = "br",
+                        contentDescription = "Sponsored Banner",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
         // 1. Hero Tutorial Video Carousel matching screenshot 3
         item {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -345,6 +400,47 @@ fun HomeScreen(
             }
         }
 
+        // 3b. Community Quick-Access Strip (Seasonal Rank, Squads, Pro Stats, Fair Play, Tickets)
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AssistChip(
+                    onClick = onMissionsClick,
+                    label = { Text(tr(lang, "Missions & Gifts", "মিশন ও গিফট"), fontWeight = FontWeight.SemiBold) },
+                    leadingIcon = { Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = BrandGold, modifier = Modifier.size(18.dp)) }
+                )
+                AssistChip(
+                    onClick = onSeasonalRankingClick,
+                    label = { Text(tr(lang, "Seasonal Rank", "সিজন র‍্যাঙ্ক"), fontWeight = FontWeight.SemiBold) },
+                    leadingIcon = { Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = BrandGold, modifier = Modifier.size(18.dp)) }
+                )
+                AssistChip(
+                    onClick = onSquadsClick,
+                    label = { Text(tr(lang, "Squads", "স্কোয়াড"), fontWeight = FontWeight.SemiBold) },
+                    leadingIcon = { Icon(Icons.Rounded.Groups, contentDescription = null, tint = BrandViolet, modifier = Modifier.size(18.dp)) }
+                )
+                AssistChip(
+                    onClick = onProProfileClick,
+                    label = { Text(tr(lang, "Pro Stats", "প্রো স্ট্যাটস"), fontWeight = FontWeight.SemiBold) },
+                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(18.dp)) }
+                )
+                AssistChip(
+                    onClick = onFairPlayClick,
+                    label = { Text(tr(lang, "Fair Play", "রিপোর্ট"), fontWeight = FontWeight.SemiBold) },
+                    leadingIcon = { Icon(Icons.Rounded.Shield, contentDescription = null, tint = BrandRed, modifier = Modifier.size(18.dp)) }
+                )
+                AssistChip(
+                    onClick = onTicketsClick,
+                    label = { Text(tr(lang, "Tickets", "টিকেট"), fontWeight = FontWeight.SemiBold) },
+                    leadingIcon = { Icon(Icons.Rounded.ConfirmationNumber, contentDescription = null, tint = BrandTeal, modifier = Modifier.size(18.dp)) }
+                )
+            }
+        }
+
         // 4. 2-Column Tinted Game Mode Grid matching screenshot 3
         val rows = modes.chunked(2)
         items(rows.size) { rowIdx ->
@@ -354,7 +450,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 pair.forEach { mode ->
-                    val matchCount = tournaments.count { it.modeId == mode.id }
+                    val matchCount = visibleTournaments.count { it.modeId == mode.id }
                     GameModeCard(
                         mode = mode,
                         matchCount = matchCount,
@@ -458,21 +554,13 @@ private fun GameModeCard(
                     .height(124.dp)
                     .background(Color(0xFF0F172A))
             ) {
-                if (mode.imageUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = mode.imageUrl,
-                        contentDescription = mode.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Image(
-                        painter = painterResource(id = DefaultPresets.drawableForPreset(mode.presetKey)),
-                        contentDescription = mode.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                ModeImage(
+                    imageData = mode.imageUrl,
+                    presetKey = mode.presetKey,
+                    contentDescription = mode.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
             Column(
                 modifier = Modifier

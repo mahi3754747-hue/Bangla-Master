@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +39,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.HeadsetMic
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,38 +52,96 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.example.data.MediaStorageRepository
 import com.example.data.SupportMessage
+import com.example.ui.components.ModeImage
 import com.example.ui.theme.BrandBlue
+import com.example.ui.theme.BrandRed
 import com.example.ui.theme.BrandTeal
 import com.example.ui.theme.SupportFabBrush
+import com.example.util.VoiceMessageController
+import kotlinx.coroutines.launch
 
 /**
  * Real-time in-app Support Chat synced live with the Admin Panel Support Inbox.
+ * Supports text, direct Photo Picker images, Videos, and recorded Voice Messages.
  */
 @Composable
 fun SupportChatScreen(
     messages: List<SupportMessage>,
     onSendMessage: (String) -> Unit,
+    onSendMedia: (mediaType: String, mediaUrl: String, caption: String, durationSec: Long) -> Unit = { _, _, _, _ -> },
+    onToast: (String) -> Unit = {},
     onOpenAiSupport: () -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
+    var isUploading by remember { mutableStateOf(false) }
+    var isRecording by remember { mutableStateOf(false) }
+    var playingUrl by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+
+    val voiceController = remember(context) { VoiceMessageController(context) }
+    DisposableEffect(voiceController) {
+        onDispose { voiceController.release() }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                isUploading = true
+                MediaStorageRepository.uploadImage(context, uri, folder = "support/photos")
+                    .onSuccess { url -> onSendMedia("PHOTO", url, "📷 ছবি", 0L) }
+                    .onFailure { err -> onToast(err.message ?: "ছবি আপলোড হয়নি") }
+                isUploading = false
+            }
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                isUploading = true
+                MediaStorageRepository.uploadVideo(context, uri, folder = "support/videos")
+                    .onSuccess { url -> onSendMedia("VIDEO", url, "🎥 ভিডিও", 0L) }
+                    .onFailure { err -> onToast(err.message ?: "ভিডিও আপলোড হয়নি") }
+                isUploading = false
+            }
+        }
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val started = voiceController.startRecording() != null
+            isRecording = started
+            if (!started) onToast("রেকর্ডিং শুরু করা যায়নি")
+        } else {
+            onToast("ভয়েস মেসেজ পাঠাতে মাইক্রোফোন অনুমতি দিন")
+        }
+    }
+
     val quickTopics = listOf(
         "ডিপোজিট পেন্ডিং আছে",
         "উইথড্র আপডেট চাই",
@@ -113,13 +184,9 @@ fun SupportChatScreen(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
+                    Text("Bangla Master Live Support", fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
                     Text(
-                        text = "Bangla Master Live Support",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.5.sp
-                    )
-                    Text(
-                        text = "সরাসরি অ্যাডমিন টিমের সাথে কথা বলুন",
+                        text = if (isUploading) "মিডিয়া আপলোড হচ্ছে..." else "ছবি, ভিডিও ও ভয়েস সাপোর্ট চালু আছে",
                         fontSize = 11.5.sp,
                         color = BrandTeal,
                         fontWeight = FontWeight.SemiBold
@@ -163,7 +230,7 @@ fun SupportChatScreen(
                             Text("স্বাগতম লাইভ সাপোর্টে!", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "আপনার যেকোনো সমস্যা (ডিপোজিট, উইথড্র, ম্যাচ, ব্যাজ বা অ্যাকাউন্ট) নিচে লিখুন—আমাদের অ্যাডমিন সরাসরি রিপ্লাই দেবেন।",
+                                "যেকোনো সমস্যা লিখে, ছবি/ভিডিও দিয়ে অথবা ভয়েস মেসেজ রেকর্ড করে পাঠান।",
                                 fontSize = 12.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -172,7 +239,7 @@ fun SupportChatScreen(
                 }
             }
 
-            items(messages, key = { it.id.ifBlank { "${it.senderRole}_${it.text.hashCode()}" } }) { msg ->
+            items(messages, key = { it.id.ifBlank { "${it.senderRole}_${it.text.hashCode()}_${it.mediaUrl.hashCode()}" } }) { msg ->
                 val isPlayer = msg.senderRole == "PLAYER"
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -195,15 +262,84 @@ fun SupportChatScreen(
                                 shape = RoundedCornerShape(18.dp)
                             )
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
                             if (!isPlayer) {
-                                Text(
-                                    text = "Admin Support",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = BrandTeal
-                                )
+                                Text("Admin Support", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = BrandTeal)
                                 Spacer(Modifier.height(2.dp))
+                            }
+                            when {
+                                msg.mediaType == "PHOTO" && msg.mediaUrl.isNotBlank() -> {
+                                    ModeImage(
+                                        imageData = msg.mediaUrl,
+                                        presetKey = "br",
+                                        contentDescription = "Support photo",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(170.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                                msg.mediaType == "VIDEO" && msg.mediaUrl.isNotBlank() -> {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.Black.copy(alpha = 0.2f))
+                                            .clickable {
+                                                runCatching {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(msg.mediaUrl)))
+                                                }
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Video", tint = if (isPlayer) Color.White else BrandBlue)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            "ভিডিও দেখুন",
+                                            color = if (isPlayer) Color.White else BrandBlue,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                                msg.mediaType == "VOICE" && msg.mediaUrl.isNotBlank() -> {
+                                    val isThisPlaying = playingUrl == msg.mediaUrl
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.Black.copy(alpha = 0.18f))
+                                            .clickable {
+                                                if (isThisPlaying) {
+                                                    voiceController.stopPlayback()
+                                                    playingUrl = null
+                                                } else {
+                                                    playingUrl = msg.mediaUrl
+                                                    voiceController.playUrl(msg.mediaUrl) {
+                                                        playingUrl = null
+                                                    }
+                                                }
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isThisPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                            contentDescription = "Play voice message",
+                                            tint = if (isPlayer) Color.White else BrandTeal
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = if (isThisPlaying) "বাজছে..." else "ভয়েস মেসেজ (${msg.mediaDurationSec}s)",
+                                            color = if (isPlayer) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.5.sp
+                                        )
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                }
                             }
                             Text(
                                 text = msg.text,
@@ -232,11 +368,7 @@ fun SupportChatScreen(
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { onSendMessage(topic) }
                 ) {
-                    Text(
-                        text = topic,
-                        fontSize = 11.5.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
+                    Text(topic, fontSize = 11.5.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                 }
             }
         }
@@ -245,34 +377,98 @@ fun SupportChatScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                IconButton(
+                    onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    enabled = !isUploading && !isRecording,
+                    modifier = Modifier.testTag("support_attach_photo")
+                ) {
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = "ছবি পাঠান", tint = BrandBlue)
+                }
+                IconButton(
+                    onClick = { videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
+                    enabled = !isUploading && !isRecording,
+                    modifier = Modifier.testTag("support_attach_video")
+                ) {
+                    Icon(Icons.Rounded.Videocam, contentDescription = "ভিডিও পাঠান", tint = BrandTeal)
+                }
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    placeholder = { Text("সাপোর্টে মেসেজ লিখুন...") },
+                    placeholder = { Text(if (isRecording) "রেকর্ডিং চলছে..." else "মেসেজ লিখুন...") },
                     shape = RoundedCornerShape(24.dp),
                     maxLines = 3,
+                    enabled = !isRecording,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("support_chat_input")
                 )
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(if (draft.isNotBlank()) BrandBlue else MaterialTheme.colorScheme.outline)
-                        .clickable(enabled = draft.isNotBlank()) {
-                            val t = draft
-                            draft = ""
-                            onSendMessage(t)
+                Spacer(Modifier.width(6.dp))
+                if (draft.isBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (isRecording) BrandRed else BrandTeal)
+                            .clickable(enabled = !isUploading) {
+                                if (isRecording) {
+                                    isRecording = false
+                                    val result = voiceController.stopRecording()
+                                    if (result != null) {
+                                        val (file, sec) = result
+                                        scope.launch {
+                                            isUploading = true
+                                            MediaStorageRepository.uploadVoiceFile(file, "support/voices")
+                                                .onSuccess { url -> onSendMedia("VOICE", url, "🎤 ভয়েস মেসেজ (${sec}s)", sec) }
+                                                .onFailure { err -> onToast(err.message ?: "ভয়েস আপলোড হয়নি") }
+                                            isUploading = false
+                                        }
+                                    }
+                                } else {
+                                    val hasPerm = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (hasPerm) {
+                                        val started = voiceController.startRecording() != null
+                                        isRecording = started
+                                        if (!started) onToast("রেকর্ডিং শুরু করা যায়নি")
+                                    } else {
+                                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                }
+                            }
+                            .testTag("support_voice_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isUploading) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                        } else {
+                            Icon(
+                                imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                contentDescription = if (isRecording) "Stop and send voice" else "Record voice message",
+                                tint = Color.White
+                            )
                         }
-                        .testTag("support_chat_send"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = Color.White)
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(BrandBlue)
+                            .clickable {
+                                val t = draft
+                                draft = ""
+                                onSendMessage(t)
+                            }
+                            .testTag("support_chat_send"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = Color.White)
+                    }
                 }
             }
         }

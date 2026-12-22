@@ -23,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -113,90 +115,167 @@ fun MyMatchesScreen(
             ) {
                 items(registrations, key = { it.id.ifBlank { it.tournamentId } }) { reg ->
                     val matchedTournament = TournamentCatalog.tournaments.firstOrNull { it.id == reg.tournamentId }
-                    Surface(
-                        onClick = { if (matchedTournament != null) onTournamentClick(matchedTournament) },
-                        color = DarkCard,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, EmeraldAction.copy(alpha = 0.55f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                    val roomReady = reg.roomId.isNotBlank() && reg.roomId != "TBD"
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (roomReady) {
+                            Surface(
+                                color = EmeraldAction.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, EmeraldAction),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = reg.tournamentTitle,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = TextPrimary
-                                    )
-                                    Text(
-                                        text = "${reg.scheduleLabel} • ${reg.mapName} • Slot #${reg.slotNumber}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                                Surface(
-                                    color = EmeraldAction,
-                                    shape = RoundedCornerShape(8.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = "JOINED",
-                                        color = Color.White,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(DarkElevated)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.Key, contentDescription = null, tint = AmberGold, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "ID: ${reg.roomId}",
-                                            color = TextPrimary,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp
+                                            text = "ROOM LIVE • ${reg.tournamentTitle}",
+                                            color = EmeraldAction,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold
                                         )
                                         Text(
-                                            text = "PASS: ${reg.roomPassword}",
-                                            color = AmberGold,
+                                            text = "ID: ${reg.roomId}  •  PASS: ${reg.roomPassword}",
+                                            color = TextPrimary,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(reg.roomId))
+                                            onCopyMessage("Room ID copied!")
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldAction),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(48.dp).testTag("banner_copy_id_${reg.tournamentId}")
+                                    ) {
+                                        Text("Copy ID", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(reg.roomPassword))
+                                            onCopyMessage("Password copied!")
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = AmberGold),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(48.dp).testTag("banner_copy_pass_${reg.tournamentId}")
+                                    ) {
+                                        Text("Pass", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1F1300))
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = { if (matchedTournament != null) onTournamentClick(matchedTournament) },
+                            color = DarkCard,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, EmeraldAction.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = reg.tournamentTitle,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = TextPrimary
+                                        )
+                                        Text(
+                                            text = "${reg.scheduleLabel} • ${reg.mapName} • Slot #${reg.slotNumber} (${reg.teamMode})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                    Surface(
+                                        color = if (reg.status == "COMPLETED") AmberGold else EmeraldAction,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (reg.status == "COMPLETED") "SCORED" else "JOINED",
+                                            color = if (reg.status == "COMPLETED") Color(0xFF1F1300) else Color.White,
+                                            fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }
                                 }
-                                IconButton(
-                                    onClick = {
-                                        clipboard.setText(AnnotatedString("ID: ${reg.roomId} | Pass: ${reg.roomPassword}"))
-                                        onCopyMessage("Room ID & Password copied!")
-                                    },
-                                    modifier = Modifier.testTag("copy_room_${reg.tournamentId}")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(DarkElevated)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Room ID", tint = TextPrimary)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Filled.Key, contentDescription = null, tint = AmberGold, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Column {
+                                            Text(
+                                                text = "ID: ${reg.roomId}",
+                                                color = TextPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.sp
+                                            )
+                                            Text(
+                                                text = "PASS: ${reg.roomPassword}",
+                                                color = AmberGold,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString("ID: ${reg.roomId} | Pass: ${reg.roomPassword}"))
+                                            onCopyMessage("Room ID & Password copied!")
+                                        },
+                                        modifier = Modifier.testTag("copy_room_${reg.tournamentId}")
+                                    ) {
+                                        Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Room ID", tint = TextPrimary)
+                                    }
                                 }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("IGN: ${reg.ign}", color = TextMuted, fontSize = 12.sp)
-                                Text("Entry: ${if (reg.entryFee == 0L) "FREE" else formatBdt(reg.entryFee)}", color = SunsetOrange, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                if (reg.teammatesSummary.isNotBlank()) {
+                                    Text(
+                                        text = "Teammates: ${reg.teammatesSummary}",
+                                        color = TextSecondary,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("IGN: ${reg.ign}", color = TextMuted, fontSize = 12.sp)
+                                    Text(
+                                        if (reg.freeTicketUsed) "FREE TICKET" else "Entry: ${if (reg.entryFee == 0L) "FREE" else formatBdt(reg.entryFee)}",
+                                        color = if (reg.freeTicketUsed) EmeraldAction else SunsetOrange,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                if (reg.killsAwarded > 0L || reg.prizeAwarded > 0L) {
+                                    Text(
+                                        text = "Result: Pos #${reg.positionAwarded} • ${reg.killsAwarded} Kills • Won ৳${reg.prizeAwarded}",
+                                        color = AmberGold,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }

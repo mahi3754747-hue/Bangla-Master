@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.BarChart
@@ -79,6 +80,8 @@ fun BanglaMasterTopBar(
     onToggleTheme: () -> Unit,
     onLeaderboardClick: () -> Unit,
     onWalletClick: () -> Unit,
+    unreadNotificationsCount: Int = 0,
+    onNotificationsClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalBmIsDark.current
@@ -135,8 +138,40 @@ fun BanglaMasterTopBar(
                     imageVector = Icons.Outlined.EmojiEvents,
                     contentDescription = "Leaderboard",
                     tint = BrandGold,
-                    modifier = Modifier.size(23.dp)
+                    modifier = Modifier.size(22.dp)
                 )
+            }
+
+            IconButton(
+                onClick = onNotificationsClick,
+                modifier = Modifier.testTag("topbar_notifications_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Notifications,
+                        contentDescription = "Notifications Box",
+                        tint = if (unreadNotificationsCount > 0) BrandBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    if (unreadNotificationsCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(15.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFEF4444))
+                                .border(1.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (unreadNotificationsCount > 9) "9+" else unreadNotificationsCount.toString(),
+                                color = Color.White,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
 
             Surface(

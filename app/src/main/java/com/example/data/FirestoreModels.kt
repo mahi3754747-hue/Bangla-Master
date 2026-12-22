@@ -49,6 +49,24 @@ data class UserProfile(
     val accountStatus: String = "ACTIVE",
     val statusReason: String = "",
     val suspendedUntil: Long = 0L,
+    val bestRank: String = "Bronze I",
+    val seasonPoints: Long = 0L,
+    val seasonMonth: String = "",
+    val username: String = "",
+    val recoveryEmail: String = "",
+    val backupPasswordHash: String = "",
+    val recoveryEmailVerified: Boolean = false,
+    val phoneVerified: Boolean = false,
+    val backupSetupDone: Boolean = false,
+    val bannerUrl: String = "",
+    val bio: String = "",
+    val profileStatus: String = "Online",
+    val rating: Double = 100.0,
+    val xp: Long = 0L,
+    val level: Long = 1L,
+    val equippedTitle: String = "",
+    val earnedTitles: List<String> = emptyList(),
+    val lastActiveAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -94,6 +112,9 @@ data class TournamentDoc(
     val bannerUrl: String = "",
     val presetKey: String = "br",
     val winnerText: String = "",
+    val startAtMillis: Long = 0L,
+    val prizeListText: String = "",
+    val rulesText: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
@@ -109,6 +130,15 @@ data class PublicLeaderboardDoc(
     val totalKills: Long = 0L,
     val totalWins: Long = 0L,
     val totalEarnings: Long = 0L,
+    val photoUrl: String = "",
+    val bannerUrl: String = "",
+    val bio: String = "",
+    val profileStatus: String = "Online",
+    val username: String = "",
+    val rating: Double = 100.0,
+    val level: Long = 1L,
+    val equippedTitle: String = "",
+    val earnedTitles: List<String> = emptyList(),
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
@@ -133,6 +163,9 @@ data class SupportMessage(
     val text: String = "",
     val senderRole: String = "PLAYER",
     val senderName: String = "",
+    val mediaType: String = "TEXT", // TEXT, PHOTO, VIDEO, VOICE
+    val mediaUrl: String = "",
+    val mediaDurationSec: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
@@ -142,7 +175,10 @@ data class SpinSegment(
     val label: String = "৳5",
     val amount: Long = 5L,
     val colorIndex: Long = 0L,
-    val weight: Long = 10L
+    val weight: Long = 10L,
+    val rewardType: String = "CASH", // CASH, GIFT_BOX, FREE_TICKET
+    val targetMatchId: String = "",
+    val targetMatchTitle: String = ""
 )
 
 @Keep
@@ -234,6 +270,17 @@ data class MatchRegistration(
     val status: String = "REGISTERED",
     val roomId: String = "",
     val roomPassword: String = "",
+    val teamMode: String = "SOLO",
+    val playerCount: Long = 1L,
+    val totalFeePaid: Long = 0L,
+    val teammatesSummary: String = "",
+    val payerUsername: String = "",
+    val userBadges: List<String> = emptyList(),
+    val equippedTitle: String = "",
+    val killsAwarded: Long = 0L,
+    val positionAwarded: Long = 0L,
+    val prizeAwarded: Long = 0L,
+    val freeTicketUsed: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -265,6 +312,10 @@ data class AppNotification(
     val body: String = "",
     val category: String = "MATCH",
     val unread: Boolean = true,
+    val roomId: String = "",
+    val roomPassword: String = "",
+    val tournamentId: String = "",
+    val actionUrl: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -399,5 +450,68 @@ data class AppSettings(
     val autoDepositEnabled: Boolean = true,
     val gatewayApiUrl: String = "",
     val referralBonus: Long = 5L,
+    val welcomeBonusEnabled: Boolean = true,
+    val welcomeBonusAmount: Long = 100L,
+    val topBannerUrl: String = "",
+    val topBannerLink: String = "",
+    val xpPerLevel: Long = 200L,
+    val levelUpRewardBdt: Long = 20L,
+    val matchAutoDeleteMinutes: Long = 5L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SquadTeamDoc(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val tag: String = "",
+    val leaderUid: String = "",
+    val leaderName: String = "",
+    val captainUid: String = "",
+    val captainName: String = "",
+    val bio: String = "",
+    val recruiting: Boolean = true,
+    val maxMembers: Long = 4L,
+    val memberUids: List<String> = emptyList(),
+    val memberNames: List<String> = emptyList(),
+    val seasonWins: Long = 0L,
+    val totalWins: Long = 0L,
+    val seasonPoints: Long = 0L,
+    val totalEarnings: Long = 0L,
+    val seasonMonth: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FairPlayReportDoc(
+    @DocumentId val id: String = "",
+    val reporterUid: String = "",
+    val reporterName: String = "",
+    val suspectUid: String = "",
+    val suspectIgn: String = "",
+    val matchTitle: String = "",
+    val category: String = "Hack / Aimbot",
+    val description: String = "",
+    val status: String = "OPEN",
+    val adminNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SupportTicketDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val category: String = "General",
+    val subject: String = "",
+    val message: String = "",
+    val status: String = "OPEN",
+    val adminReply: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

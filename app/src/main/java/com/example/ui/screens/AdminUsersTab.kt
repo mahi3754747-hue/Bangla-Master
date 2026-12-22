@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.AdminConfig
 import com.example.data.TopUpOrder
 import com.example.data.UserProfile
+import com.example.ui.components.PlayerIdentityLine
 import com.example.ui.components.formatBdt
 import com.example.ui.components.formatTimestamp
 import com.example.ui.theme.BrandBlue
@@ -80,7 +81,8 @@ fun AdminUsersManagementTab(
     users: List<UserProfile>,
     onAdjustBucket: (user: UserProfile, bucket: String, isAdd: Boolean, amount: Long, note: String) -> Unit,
     onUpdateStatus: (user: UserProfile, newStatus: String, reason: String) -> Unit,
-    onCopyMessage: (String) -> Unit
+    onCopyMessage: (String) -> Unit,
+    onSuspendWithDuration: (user: UserProfile, newStatus: String, reason: String, durationHours: Long) -> Unit = { u, s, r, _ -> onUpdateStatus(u, s, r) }
 ) {
     val clipboard = LocalClipboardManager.current
     var searchQuery by remember { mutableStateOf("") }
@@ -287,12 +289,11 @@ fun AdminUsersManagementTab(
                         verticalAlignment = Alignment.Top
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = user.displayName.ifBlank { "Player" } + if (isOwnerAccount) " (OWNER)" else "",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            PlayerIdentityLine(
+                                name = user.displayName.ifBlank { "Player" } + if (isOwnerAccount) " (OWNER)" else "",
+                                badges = user.badges,
+                                equippedTitle = user.equippedTitle,
+                                fontSize = 14.5.sp
                             )
                             Text(
                                 text = user.email.ifBlank { "No email" },
@@ -426,9 +427,9 @@ fun AdminUsersManagementTab(
         UpdateAccountStatusDialog(
             user = target,
             onDismiss = { statusTarget = null },
-            onConfirm = { newStatus, reason ->
+            onConfirm = { newStatus, reason, hours ->
                 statusTarget = null
-                onUpdateStatus(target, newStatus, reason)
+                onSuspendWithDuration(target, newStatus, reason, hours)
             }
         )
     }
@@ -576,10 +577,11 @@ private fun AdjustWalletBucketDialog(
 private fun UpdateAccountStatusDialog(
     user: UserProfile,
     onDismiss: () -> Unit,
-    onConfirm: (newStatus: String, reason: String) -> Unit
+    onConfirm: (newStatus: String, reason: String, durationHours: Long) -> Unit
 ) {
     var selectedStatus by remember { mutableStateOf(user.accountStatus.ifBlank { "ACTIVE" }.uppercase()) }
     var reason by remember { mutableStateOf(user.statusReason) }
+    var durationHours by remember { mutableStateOf(24L) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -597,6 +599,18 @@ private fun UpdateAccountStatusDialog(
                         )
                     }
                 }
+                if (selectedStatus == "SUSPENDED") {
+                    Text("সাসপেন্ডের মেয়াদ (কাউন্টডাউন সহ):", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf(1L to "1h", 24L to "24h", 72L to "3d", 168L to "7d", 720L to "30d")) { (hrs, lbl) ->
+                            FilterChip(
+                                selected = durationHours == hrs,
+                                onClick = { durationHours = hrs },
+                                label = { Text(lbl, fontSize = 11.5.sp) }
+                            )
+                        }
+                    }
+                }
                 if (selectedStatus != "ACTIVE") {
                     OutlinedTextField(
                         value = reason,
@@ -611,7 +625,7 @@ private fun UpdateAccountStatusDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(selectedStatus, reason) },
+                onClick = { onConfirm(selectedStatus, reason, if (selectedStatus == "SUSPENDED") durationHours else 0L) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = when (selectedStatus) {
                         "BANNED" -> BrandRed

@@ -173,7 +173,7 @@ class AdminRepository(private val db: FirebaseFirestore) {
             "title" to mode.title.trim().take(50),
             "subtitle" to mode.subtitle.trim().take(80),
             "accentIndex" to mode.accentIndex.coerceIn(0L, 10L),
-            "imageUrl" to mode.imageUrl.trim().take(600),
+            "imageUrl" to mode.imageUrl.trim().take(250_000),
             "presetKey" to mode.presetKey.trim().take(40).ifBlank { "br" },
             "sortOrder" to mode.sortOrder.coerceIn(0L, 1000L),
             "active" to mode.active,
@@ -215,6 +215,9 @@ class AdminRepository(private val db: FirebaseFirestore) {
             "bannerUrl" to doc.bannerUrl.trim().take(600),
             "presetKey" to doc.presetKey.trim().take(40).ifBlank { "br" },
             "winnerText" to doc.winnerText.trim().take(200),
+            "startAtMillis" to doc.startAtMillis.coerceAtLeast(0L),
+            "prizeListText" to doc.prizeListText.trim().take(500),
+            "rulesText" to doc.rulesText.trim().take(1000),
             "updatedAt" to FieldValue.serverTimestamp()
         )
         db.collection("tournaments").document(safeId).set(payload).await()
@@ -223,6 +226,188 @@ class AdminRepository(private val db: FirebaseFirestore) {
     suspend fun deleteTournament(tournamentId: String): Result<Unit> = runCatching {
         requireAdmin()
         db.collection("tournaments").document(tournamentId).delete().await()
+    }
+
+    // --- Separate Room ID & Password Publisher (updates match + all joined players + notifications) ---
+    suspend fun publishMatchRoom(
+        tournament: TournamentDoc,
+        roomId: String,
+        roomPassword: String,
+        status: String,
+        regsForMatch: List<MatchRegistration>
+    ): Result<Int> = runCatching {
+        requireAdmin()
+        val safeRoomId = roomId.trim().take(40)
+        val safePass = roomPassword.trim().take(40)
+        val safeStatus = status.uppercase().let {
+            if (it in setOf("UPCOMING", "LIVE", "COMPLETED")) it else "LIVE"
+        }
+        val matchRef = db.collection("tournaments").document(tournament.id)
+        matchRef.set(
+            mapOf(
+                "id" to tournament.id,
+                "title" to tournament.title.trim().take(100),
+                "modeId" to tournament.modeId.trim().take(60).ifBlank { "br_match" },
+                "modeTitle" to tournament.modeTitle.trim().take(50).ifBlank { "BR Match" },
+                "gameName" to tournament.gameName.trim().take(40).ifBlank { "Free Fire" },
+                "matchType" to tournament.matchType.trim().take(30).ifBlank { "Squad" },
+                "mapName" to tournament.mapName.trim().take(40).ifBlank { "Bermuda" },
+                "version" to tournament.version.trim().take(40).ifBlank { "TPP Mobile" },
+                "scheduleLabel" to tournament.scheduleLabel.trim().take(60).ifBlank { "Today • 09:00 PM" },
+                "entryFee" to tournament.entryFee.coerceIn(0L, 50_000L),
+                "prizePool" to tournament.prizePool.coerceIn(0L, 1_000_000L),
+                "perKill" to tournament.perKill.coerceIn(0L, 10_000L),
+                "totalSlots" to tournament.totalSlots.coerceIn(2L, 200L),
+                "filledSlots" to tournament.filledSlots.coerceIn(0L, 200L),
+                "isLive" to (safeStatus == "LIVE"),
+                "isFeatured" to tournament.isFeatured,
+                "status" to safeStatus,
+                "roomId" to safeRoomId,
+                "roomPassword" to safePass,
+                "bannerUrl" to "",
+                "presetKey" to tournament.presetKey.trim().take(40).ifBlank { "br" },
+                "winnerText" to tournament.winnerText.trim().take(200),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ),
+            SetOptions.merge()
+        ).await()
+
+        val regStatus = when (safeStatus) {
+            "LIVE" -> "LIVE"
+            "COMPLETED" -> "COMPLETED"
+            else -> "REGISTERED"
+        }
+        val targetRegs = regsForMatch.filter { it.tournamentId == tournament.id && it.userId.isNotBlank() }
+        // Firestore batch supports max 500 writes; each player uses 2 writes (reg + notif)
+        targetRegs.chunked(200).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { reg ->
+                val docId = reg.id.ifBlank { reg.tournamentId }
+                batch.update(
+                    userDoc(reg.userId).collection("registrations").document(docId),
+                    mapOf(
+                        "roomId" to safeRoomId,
+                        "roomPassword" to safePass,
+                        "status" to regStatus,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(
+                    userDoc(reg.userId).collection("notifications").document(),
+                    mapOf(
+                        "userId" to reg.userId,
+                        "title" to if (safeRoomId.isNotBlank()) "Room ID পাবলিশ হয়েছে!" else "ম্যাচ স্ট্যাটাস আপডেট",
+                        "body" to "${tournament.title} • ID: ${safeRoomId.ifBlank { "TBA" }} • Pass: ${safePass.ifBlank { "TBA" }}",
+                        "category" to "ROOM",
+                        "roomId" to safeRoomId,
+                        "roomPassword" to safePass,
+                        "tournamentId" to tournament.id,
+                        "unread" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+        }
+        targetRegs.size
+    }
+
+    // --- Fair Play Reports & Support Tickets ---
+    fun observeAllFairPlayReports(): Flow<List<FairPlayReportDoc>> = flow {
+        emitAll(
+            db.collection("fairPlayReports")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(FairPlayReportDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
+    suspend fun updateFairPlayReport(
+        report: FairPlayReportDoc,
+        status: String,
+        adminNote: String
+    ): Result<Unit> = runCatching {
+        requireAdmin()
+        val safeStatus = status.uppercase().let {
+            if (it in setOf("OPEN", "REVIEWING", "RESOLVED", "DISMISSED")) it else "RESOLVED"
+        }
+        val cleanNote = adminNote.trim().take(280)
+        val batch = db.batch()
+        batch.update(
+            db.collection("fairPlayReports").document(report.id),
+            mapOf(
+                "status" to safeStatus,
+                "adminNote" to cleanNote,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        if (report.reporterUid.isNotBlank()) {
+            batch.set(
+                userDoc(report.reporterUid).collection("notifications").document(),
+                mapOf(
+                    "userId" to report.reporterUid,
+                    "title" to "Fair Play রিপোর্ট আপডেট ($safeStatus)",
+                    "body" to "${report.suspectIgn.ifBlank { report.suspectUid }} সম্পর্কে আপনার রিপোর্ট: ${cleanNote.ifBlank { safeStatus }}",
+                    "category" to "SUPPORT",
+                    "unread" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+        batch.commit().await()
+    }
+
+    fun observeAllSupportTickets(): Flow<List<SupportTicketDoc>> = flow {
+        emitAll(
+            db.collection("supportTickets")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(SupportTicketDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
+    suspend fun replySupportTicket(
+        ticket: SupportTicketDoc,
+        status: String,
+        adminReply: String
+    ): Result<Unit> = runCatching {
+        requireAdmin()
+        val safeStatus = status.uppercase().let {
+            if (it in setOf("OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED")) it else "RESOLVED"
+        }
+        val cleanReply = adminReply.trim().take(500)
+        val batch = db.batch()
+        batch.update(
+            db.collection("supportTickets").document(ticket.id),
+            mapOf(
+                "status" to safeStatus,
+                "adminReply" to cleanReply,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        if (ticket.userId.isNotBlank()) {
+            batch.set(
+                userDoc(ticket.userId).collection("notifications").document(),
+                mapOf(
+                    "userId" to ticket.userId,
+                    "title" to "Support Ticket আপডেট ($safeStatus)",
+                    "body" to "${ticket.subject}: ${cleanReply.ifBlank { "অ্যাডমিন আপনার টিকেট আপডেট করেছেন।" }}".take(260),
+                    "category" to "SUPPORT",
+                    "unread" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+        batch.commit().await()
     }
 
     // --- Animated Badges Assignment (V-Badge, Pro Badge, etc.) ---
@@ -870,6 +1055,13 @@ class AdminRepository(private val db: FirebaseFirestore) {
             "autoDepositEnabled" to settings.autoDepositEnabled,
             "gatewayApiUrl" to settings.gatewayApiUrl.trim().take(300),
             "referralBonus" to settings.referralBonus.coerceIn(0L, 500L),
+            "welcomeBonusEnabled" to settings.welcomeBonusEnabled,
+            "welcomeBonusAmount" to settings.welcomeBonusAmount.coerceIn(0L, 5000L),
+            "topBannerUrl" to settings.topBannerUrl.trim().take(250_000),
+            "topBannerLink" to settings.topBannerLink.trim().take(300),
+            "xpPerLevel" to settings.xpPerLevel.coerceIn(50L, 10_000L),
+            "levelUpRewardBdt" to settings.levelUpRewardBdt.coerceIn(0L, 5_000L),
+            "matchAutoDeleteMinutes" to settings.matchAutoDeleteMinutes.coerceIn(1L, 120L),
             "updatedAt" to FieldValue.serverTimestamp()
         )
         db.collection("appConfig").document("settings").set(payload).await()

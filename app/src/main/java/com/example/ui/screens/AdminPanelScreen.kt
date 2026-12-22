@@ -86,9 +86,21 @@ fun AdminPanelScreen(
     val supportThreads by adminViewModel.supportThreads.collectAsStateWithLifecycle()
     val adminRoles by adminViewModel.adminRoles.collectAsStateWithLifecycle()
     val paymentSmsInbox by adminViewModel.paymentSmsInbox.collectAsStateWithLifecycle()
+    val registrations by adminViewModel.registrations.collectAsStateWithLifecycle()
+    val fairPlayReports by adminViewModel.fairPlayReports.collectAsStateWithLifecycle()
+    val supportTickets by adminViewModel.supportTickets.collectAsStateWithLifecycle()
+    val rulesConfig by adminViewModel.rulesConfig.collectAsStateWithLifecycle()
+    val missions by adminViewModel.missions.collectAsStateWithLifecycle()
 
+    val nowMillis = System.currentTimeMillis()
+    val liveActiveCount = remember(users, nowMillis) {
+        users.count { it.lastActiveAtMillis > 0L && (nowMillis - it.lastActiveAtMillis) <= 3 * 60_000L }
+    }
     val openTopUps = remember(topUps) { topUps.count { it.status == "PENDING" || it.status == "PROCESSING" } }
-    val tabs = remember(users.size, openTopUps, supportThreads, isOwner, paymentSmsInbox) {
+    val openReportsAndTickets = remember(fairPlayReports, supportTickets) {
+        fairPlayReports.count { it.status == "OPEN" } + supportTickets.count { it.status == "OPEN" }
+    }
+    val tabs = remember(users.size, openTopUps, supportThreads, isOwner, paymentSmsInbox, openReportsAndTickets) {
         buildList {
             add("Settings & Auto")
             add("Users (${users.size})")
@@ -96,8 +108,14 @@ fun AdminPanelScreen(
             add("SMS Auto (${paymentSmsInbox.count { !it.claimed }})")
             add("Modes")
             add("Matches")
+            add("Room ID")
+            add("Roster & Score")
+            add("Banner & Rules")
+            add("Notify & Gifts")
+            add("Reports ($openReportsAndTickets)")
             add("Deposits")
             add("Withdraws")
+            add("Withdraw Hist")
             add("Badges & Prize")
             add("Spin Wheel")
             add("Tutorials")
@@ -138,6 +156,7 @@ fun AdminPanelScreen(
             when (safeSelectedTab) {
                 0 -> AdminOverviewAndSettingsTab(
                     usersCount = users.size,
+                    liveActiveCount = liveActiveCount,
                     pendingDeposits = transactions.count { it.type == "DEPOSIT" && it.status == "PENDING" },
                     pendingWithdraws = transactions.count { it.type == "WITHDRAW" && it.status == "PENDING" },
                     pendingOrders = openTopUps + promos.count { it.status == "PENDING" },
@@ -149,7 +168,8 @@ fun AdminPanelScreen(
                     users = users,
                     onAdjustBucket = adminViewModel::adjustUserWalletBucket,
                     onUpdateStatus = adminViewModel::updatePlayerAccountStatus,
-                    onCopyMessage = onCopyMessage
+                    onCopyMessage = onCopyMessage,
+                    onSuspendWithDuration = adminViewModel::suspendPlayerWithDuration
                 )
                 2 -> AdminTopUpOrdersTab(
                     orders = topUps,
@@ -174,36 +194,76 @@ fun AdminPanelScreen(
                     onSave = adminViewModel::saveTournament,
                     onDelete = adminViewModel::deleteTournament
                 )
-                6 -> AdminTxQueueTab(
+                6 -> AdminRoomPublishTab(
+                    tournaments = tournaments,
+                    registrations = registrations,
+                    onPublishRoom = adminViewModel::publishMatchRoom
+                )
+                7 -> AdminRosterAndScoringTab(
+                    tournaments = tournaments,
+                    registrations = registrations,
+                    settings = currentSettings,
+                    onScoreRegistration = adminViewModel::scoreMatchRegistration,
+                    onCleanupExpiredMatches = adminViewModel::cleanupExpiredMatches
+                )
+                8 -> AdminBannerAndRulesTab(
+                    currentSettings = currentSettings,
+                    currentRules = rulesConfig,
+                    onSaveSettings = adminViewModel::saveSettings,
+                    onSaveRules = adminViewModel::saveRulesConfig,
+                    onToast = onCopyMessage
+                )
+                9 -> AdminNotifyAndRewardsTab(
+                    users = users,
+                    tournaments = tournaments,
+                    missions = missions,
+                    onSendNotification = adminViewModel::sendAdminNotification,
+                    onSaveMission = adminViewModel::saveMission,
+                    onDeleteMission = adminViewModel::deleteMission,
+                    onGrantGiftBox = adminViewModel::grantGiftBox,
+                    onCreateCustomSpin = adminViewModel::createCustomSpinGrant,
+                    onGrantTitles = adminViewModel::grantPlayerTitles
+                )
+                10 -> AdminReportsAndTicketsTab(
+                    reports = fairPlayReports,
+                    tickets = supportTickets,
+                    onUpdateReport = adminViewModel::updateFairPlayReport,
+                    onReplyTicket = adminViewModel::replySupportTicket
+                )
+                11 -> AdminTxQueueTab(
                     items = transactions.filter { it.type == "DEPOSIT" },
                     isDeposit = true,
                     onApprove = adminViewModel::approveDeposit,
                     onReject = adminViewModel::rejectDeposit
                 )
-                7 -> AdminTxQueueTab(
+                12 -> AdminTxQueueTab(
                     items = transactions.filter { it.type == "WITHDRAW" },
                     isDeposit = false,
                     onApprove = adminViewModel::completeWithdraw,
                     onReject = adminViewModel::rejectWithdraw
                 )
-                8 -> AdminBadgesAndPrizesTab(
+                13 -> AdminWithdrawHistorySearchTab(
+                    transactions = transactions,
+                    users = users
+                )
+                14 -> AdminBadgesAndPrizesTab(
                     users = users,
                     onAssignBadges = adminViewModel::assignPlayerBadges,
                     onAwardPrize = adminViewModel::awardWinningPrize
                 )
-                9 -> AdminSpinControlTab(
+                15 -> AdminSpinControlTab(
                     currentSpin = currentSpin,
                     onSave = adminViewModel::saveSpinConfig
                 )
-                10 -> AdminTutorialsTab(
+                16 -> AdminTutorialsTab(
                     currentTutorials = currentTutorials,
                     onSave = adminViewModel::saveTutorialsConfig
                 )
-                11 -> AdminSupportInboxTab(
+                17 -> AdminSupportInboxTab(
                     adminViewModel = adminViewModel,
                     threads = supportThreads
                 )
-                12 -> if (isOwner) {
+                18 -> if (isOwner) {
                     AdminRoleModeTab(
                         adminRoles = adminRoles,
                         users = users,
@@ -219,6 +279,7 @@ fun AdminPanelScreen(
 @Composable
 private fun AdminOverviewAndSettingsTab(
     usersCount: Int,
+    liveActiveCount: Int,
     pendingDeposits: Int,
     pendingWithdraws: Int,
     pendingOrders: Int,
@@ -226,6 +287,11 @@ private fun AdminOverviewAndSettingsTab(
     onSaveSettings: (AppSettings) -> Unit
 ) {
     var autoDeposit by remember(currentSettings) { mutableStateOf(currentSettings.autoDepositEnabled) }
+    var welcomeBonusOn by remember(currentSettings) { mutableStateOf(currentSettings.welcomeBonusEnabled) }
+    var welcomeBonusAmt by remember(currentSettings) { mutableStateOf(currentSettings.welcomeBonusAmount.toString()) }
+    var xpPerLevel by remember(currentSettings) { mutableStateOf(currentSettings.xpPerLevel.toString()) }
+    var levelUpReward by remember(currentSettings) { mutableStateOf(currentSettings.levelUpRewardBdt.toString()) }
+    var autoDeleteMins by remember(currentSettings) { mutableStateOf(currentSettings.matchAutoDeleteMinutes.toString()) }
     var gatewayUrl by remember(currentSettings) { mutableStateOf(currentSettings.gatewayApiUrl) }
     var bkashNumber by remember(currentSettings) {
         mutableStateOf(currentSettings.bkashNumber.ifBlank { currentSettings.sendMoneyNumber })
@@ -246,10 +312,10 @@ private fun AdminOverviewAndSettingsTab(
     ) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AdminKpiCard("Live Now", "$liveActiveCount", BrandTeal, Modifier.weight(1f))
                 AdminKpiCard("Players", "$usersCount", BrandBlue, Modifier.weight(1f))
                 AdminKpiCard("Deposits", "$pendingDeposits", BrandGold, Modifier.weight(1f))
                 AdminKpiCard("Withdraws", "$pendingWithdraws", BrandRed, Modifier.weight(1f))
-                AdminKpiCard("Orders", "$pendingOrders", BrandTeal, Modifier.weight(1f))
             }
         }
         item {
@@ -324,6 +390,51 @@ private fun AdminOverviewAndSettingsTab(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("৳100 ওয়েলকাম বোনাস (ON/OFF)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                            Text("নতুন রেজিস্ট্রেশনে বোনাস দেবেন কিনা নিয়ন্ত্রণ করুন।", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = welcomeBonusOn, onCheckedChange = { welcomeBonusOn = it })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = welcomeBonusAmt,
+                            onValueChange = { welcomeBonusAmt = it.filter(Char::isDigit) },
+                            label = { Text("Bonus ৳") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = xpPerLevel,
+                            onValueChange = { xpPerLevel = it.filter(Char::isDigit) },
+                            label = { Text("XP/Lvl") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = levelUpReward,
+                            onValueChange = { levelUpReward = it.filter(Char::isDigit) },
+                            label = { Text("Lvl ৳") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = autoDeleteMins,
+                            onValueChange = { autoDeleteMins = it.filter(Char::isDigit) },
+                            label = { Text("Del Min") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     OutlinedTextField(
                         value = winnersTicker,
                         onValueChange = { winnersTicker = it },
@@ -339,6 +450,11 @@ private fun AdminOverviewAndSettingsTab(
                             onSaveSettings(
                                 currentSettings.copy(
                                     autoDepositEnabled = autoDeposit,
+                                    welcomeBonusEnabled = welcomeBonusOn,
+                                    welcomeBonusAmount = welcomeBonusAmt.toLongOrNull() ?: 100L,
+                                    xpPerLevel = xpPerLevel.toLongOrNull() ?: 250L,
+                                    levelUpRewardBdt = levelUpReward.toLongOrNull() ?: 10L,
+                                    matchAutoDeleteMinutes = autoDeleteMins.toLongOrNull() ?: 5L,
                                     gatewayApiUrl = gatewayUrl.trim(),
                                     sendMoneyNumber = bkash.ifBlank { nagad }.ifBlank { rocket },
                                     bkashNumber = bkash,

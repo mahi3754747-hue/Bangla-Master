@@ -104,3 +104,30 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
 }
+
+/**
+ * Attempts to obtain or force-refresh the current Firebase App Check token before retrying AI requests.
+ * Returns true if a non-empty token was obtained.
+ */
+fun tryRefreshAppCheckTokenAsync(forceRefresh: Boolean = true, onDone: (Boolean, String) -> Unit) {
+    try {
+        val appCheck = FirebaseAppCheck.getInstance()
+        appCheck.getAppCheckToken(forceRefresh)
+            .addOnSuccessListener { result ->
+                val ok = result.token.isNotBlank()
+                lastAppCheckDiagnostic = if (ok) "App Check token refreshed" else "App Check token empty"
+                onDone(ok, lastAppCheckDiagnostic)
+            }
+            .addOnFailureListener { err ->
+                val msg = err.localizedMessage ?: err.javaClass.simpleName
+                lastAppCheckDiagnostic = "App Check token failed: $msg"
+                Log.w(TAG, lastAppCheckDiagnostic, err)
+                onDone(false, msg)
+            }
+    } catch (e: Exception) {
+        val msg = e.localizedMessage ?: e.javaClass.simpleName
+        lastAppCheckDiagnostic = "App Check error: $msg"
+        onDone(false, msg)
+    }
+}
+

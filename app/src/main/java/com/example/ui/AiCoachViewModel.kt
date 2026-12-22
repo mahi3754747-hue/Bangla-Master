@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.getAppCheckDiagnostic
+import com.example.tryRefreshAppCheckTokenAsync
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -25,7 +26,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.resume
 
 private const val TAG = "AiCoachVM"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
@@ -248,9 +251,9 @@ class AiCoachViewModel : ViewModel() {
         _genState.value = AiGenState.Loading
 
         viewModelScope.launch {
-            try {
+            suspend fun executeChat(): String {
                 val (primary, fallback) = modelsFor(persona)
-                val finalReply = runWithFallback(primary, fallback) { model ->
+                return runWithFallback(primary, fallback) { model ->
                     val chat = model.startChat(history = historyContent)
                     val buffer = StringBuilder()
                     chat.sendMessageStream(prompt).collect { chunk ->
@@ -261,6 +264,29 @@ class AiCoachViewModel : ViewModel() {
                         }
                     }
                     buffer.toString()
+                }
+            }
+
+            try {
+                val finalReply = try {
+                    executeChat()
+                } catch (firstErr: Exception) {
+                    val rawFirst = firstErr.localizedMessage.orEmpty()
+                    if (rawFirst.contains("app check", ignoreCase = true) || rawFirst.contains("403")) {
+                        val refreshed = suspendCancellableCoroutine<Boolean> { cont ->
+                            tryRefreshAppCheckTokenAsync(forceRefresh = true) { ok, _ ->
+                                if (cont.isActive) cont.resume(ok)
+                            }
+                        }
+                        if (refreshed) {
+                            modelCache.remove(persona.id)
+                            executeChat()
+                        } else {
+                            throw firstErr
+                        }
+                    } else {
+                        throw firstErr
+                    }
                 }
                 if (finalReply.isNotBlank()) {
                     val aiBubble = AiChatBubble(
@@ -285,7 +311,7 @@ class AiCoachViewModel : ViewModel() {
                 Log.e(TAG, "Firebase AI generation failed", e)
                 val raw = e.localizedMessage.orEmpty()
                 val msg = if (raw.contains("app check", ignoreCase = true) || raw.contains("403")) {
-                    "AI চালু করতে App Check যাচাই ব্যর্থ হয়েছে ($raw)।\nস্ট্যাটাস: ${getAppCheckDiagnostic()}\n\nসমাধান: Firebase Console → App Check-এ reCAPTCHA Enterprise প্রোভাইডারটি Bangla Master (com.aistudio.banglamaster.kqzvpr)-এর জন্য চালু করুন।"
+                    "AI চালু করতে App Check যাচাই ব্যর্থ হয়েছে।\nস্ট্যাটাস: ${getAppCheckDiagnostic()}\n\nসমাধান:\n১) এই APK-এর SHA-1 কী Firebase Console-এ যোগ করুন।\n২) Firebase Console → App Check-এ reCAPTCHA Enterprise (com.aistudio.banglamaster.kqzvpr) চালু করুন।"
                 } else {
                     raw.ifBlank { "AI কানেকশন সমস্যা হয়েছে। ইন্টারনেট চেক করে আবার চেষ্টা করুন।" }
                 }

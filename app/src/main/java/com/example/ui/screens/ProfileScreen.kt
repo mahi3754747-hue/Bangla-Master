@@ -38,7 +38,11 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -101,7 +105,12 @@ fun ProfileScreen(
     onLeaderboardClick: () -> Unit,
     onAchievementsClick: () -> Unit,
     onDeveloperClick: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onProProfileClick: () -> Unit = {},
+    onSquadsClick: () -> Unit = {},
+    onSeasonalRankingClick: () -> Unit = {},
+    onFairPlayClick: () -> Unit = {},
+    onTicketsClick: () -> Unit = {}
 ) {
     val isDark = LocalBmIsDark.current
     val lang = LocalBmLanguage.current
@@ -508,6 +517,56 @@ fun ProfileScreen(
                 title = tr(lang, "Achievements & Badges", "অ্যাচিভমেন্ট ও ব্যাজ"),
                 subtitle = tr(lang, "View V-Badge, Pro Badge & milestones.", "V-Badge, Pro Badge ও মাইলস্টোন"),
                 onClick = onAchievementsClick
+            )
+        }
+        item {
+            ProfileMenuRow(
+                icon = Icons.Rounded.Insights,
+                iconBg = Color(0xFF0F172A),
+                title = tr(lang, "Pro Player Profile & Stats", "প্রো প্লেয়ার প্রোফাইল ও স্ট্যাটস"),
+                subtitle = tr(lang, "UID, Matches, Kills, Win Rate & History.", "মোট ম্যাচ, কিল, উইন রেট ও ইতিহাস"),
+                onClick = onProProfileClick,
+                testTag = "profile_pro_stats_row"
+            )
+        }
+        item {
+            ProfileMenuRow(
+                icon = Icons.Rounded.Groups,
+                iconBg = BrandViolet,
+                title = tr(lang, "Team Recruitment (Squad)", "স্কোয়াড তৈরি ও রিক্রুটমেন্ট"),
+                subtitle = tr(lang, "Create squad & recruit teammates.", "নিজের স্কোয়াড বানান ও সদস্য নিন"),
+                onClick = onSquadsClick,
+                testTag = "profile_squads_row"
+            )
+        }
+        item {
+            ProfileMenuRow(
+                icon = Icons.Rounded.EmojiEvents,
+                iconBg = Color(0xFFB45309),
+                title = tr(lang, "Seasonal & Team Ranking", "সিজনাল ও টিম র‍্যাঙ্কিং"),
+                subtitle = tr(lang, "Top monthly players & squads.", "মাসিক সেরা প্লেয়ার ও স্কোয়াড"),
+                onClick = onSeasonalRankingClick,
+                testTag = "profile_seasonal_rank_row"
+            )
+        }
+        item {
+            ProfileMenuRow(
+                icon = Icons.Rounded.Shield,
+                iconBg = BrandRed,
+                title = tr(lang, "Fair Play Report", "ফেয়ার প্লে রিপোর্ট"),
+                subtitle = tr(lang, "Report suspicious players or hackers.", "সন্দেহজনক প্লেয়ার রিপোর্ট করুন"),
+                onClick = onFairPlayClick,
+                testTag = "profile_fairplay_row"
+            )
+        }
+        item {
+            ProfileMenuRow(
+                icon = Icons.Rounded.ConfirmationNumber,
+                iconBg = BrandTeal,
+                title = tr(lang, "Support Tickets", "সাপোর্ট টিকেট"),
+                subtitle = tr(lang, "Submit formal complaints to Admin.", "অ্যাডমিনের কাছে অভিযোগ জানান"),
+                onClick = onTicketsClick,
+                testTag = "profile_tickets_row"
             )
         }
         item {

@@ -28,17 +28,21 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.StopCircle
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,34 +59,41 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.AppRuleItem
+import com.example.data.RulesConfig
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandTeal
 import com.example.ui.theme.DisplayFontFamily
+import com.example.util.RulesTtsSpeaker
 
 /**
  * First-launch mandatory App Rules Signature Agreement Gate.
- * Users read the tournament rules, sign via live touch canvas or typed name, and agree to unlock the app.
+ * Users read OR listen (top-right TTS speaker) to dynamic Admin-controlled rules,
+ * sign via live touch canvas or typed name, and agree to unlock the app.
  */
 @Composable
 fun RulesAgreementScreen(
     defaultName: String,
     isBusy: Boolean,
+    rulesList: List<AppRuleItem> = RulesConfig.defaultAppRules(),
     onAccept: (signatureText: String) -> Unit
 ) {
-    val rules = remember {
-        listOf(
-            "১. ফেয়ার প্লে নিয়ম" to "কোনো ধরনের হ্যাক, প্যানেল, স্ক্রিপ্ট, কনফিগ বা এমুলেটর ব্যবহার করলে অ্যাকাউন্ট স্থায়ীভাবে ব্যান করা হবে এবং টাকা রিফান্ড হবে না।",
-            "২. সময় ও স্লট শৃঙ্খলা" to "ম্যাচ শুরুর ১৫ মিনিট আগে MY MATCHES-এ Room ID ও Password পাবেন। নিজ নির্ধারিত স্লটে না বসলে কিক করা হতে পারে।",
-            "৩. অ্যাড মানি ও অটো ডিপোজিট" to "ভুয়া TrxID বা মিথ্যা ডিপোজিট রিকোয়েস্ট দিলে অ্যাকাউন্ট সাসপেন্ড হবে। সব পেমেন্ট সিস্টেম ও অ্যাডমিন দ্বারা যাচাইকৃত।",
-            "৪. উইথড্র ও প্রাইজ মানি" to "শুধুমাত্র Winning Balance (সর্বনিম্ন ৳১০০) bKash/Nagad/Rocket-এ উইথড্র করা যাবে। ফলাফল যাচাইয়ের পর প্রাইজ মানি যোগ হবে।",
-            "৫. আচরণ ও সাপোর্ট" to "রুম চ্যাটে বা সাপোর্ট চ্যাটে গালিগালাজ বা স্প্যামিং নিষিদ্ধ। সমস্যা হলে ইন-অ্যাপ লাইভ সাপোর্টে যোগাযোগ করুন।"
-        )
+    val context = LocalContext.current
+    val rules = remember(rulesList) {
+        val active = rulesList.filter { it.title.isNotBlank() || it.body.isNotBlank() }
+        if (active.isEmpty()) RulesConfig.defaultAppRules() else active
+    }
+    var isSpeaking by remember { mutableStateOf(false) }
+    val ttsSpeaker = remember(context) { RulesTtsSpeaker(context) }
+    DisposableEffect(ttsSpeaker) {
+        onDispose { ttsSpeaker.shutdown() }
     }
 
     val strokes = remember { mutableStateListOf<List<Offset>>() }
@@ -137,14 +148,37 @@ fun RulesAgreementScreen(
                             Text(
                                 text = "অ্যাপের নিয়মাবলী ও চুক্তি",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
+                                fontSize = 17.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Text(
-                            text = "App Rules & Digital Signature Required",
-                            fontSize = 12.sp,
+                            text = "শুনতে ডানপাশের স্পিকার আইকনে চাপুন",
+                            fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (isSpeaking) {
+                                ttsSpeaker.stop()
+                                isSpeaking = false
+                            } else {
+                                val fullScript = rules.joinToString(". ") { "${it.title}: ${it.body}" }
+                                isSpeaking = true
+                                ttsSpeaker.speak(fullScript)
+                            }
+                        },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (isSpeaking) BrandTeal.copy(alpha = 0.16f) else BrandBlue.copy(alpha = 0.12f))
+                            .testTag("rules_tts_speaker_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isSpeaking) Icons.Rounded.StopCircle else Icons.Rounded.VolumeUp,
+                            contentDescription = if (isSpeaking) "নিয়ম পড়া বন্ধ করুন" else "নিয়মাবলী পড়ে শোনান",
+                            tint = if (isSpeaking) BrandTeal else BrandBlue,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
@@ -153,7 +187,9 @@ fun RulesAgreementScreen(
             Spacer(Modifier.height(14.dp))
 
             // Rules List
-            rules.forEach { (title, body) ->
+            rules.forEach { item ->
+                val title = item.title
+                val body = item.body
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surface,
