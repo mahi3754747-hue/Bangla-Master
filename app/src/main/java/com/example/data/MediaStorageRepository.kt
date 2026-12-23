@@ -24,8 +24,8 @@ import java.util.UUID
 object MediaStorageRepository {
     private const val TAG = "MediaStorageRepo"
     private const val MAX_PHOTO_BYTES = 850_000
-    private const val MAX_VIDEO_BYTES = 25 * 1024 * 1024L // 25 MB
-    private const val MAX_AUDIO_BYTES = 8 * 1024 * 1024L // 8 MB
+    private const val MAX_VIDEO_BYTES = 1024L * 1024L * 1024L // 1 GB
+    private const val MAX_AUDIO_BYTES = 1024L * 1024L * 1024L // 1 GB
 
     suspend fun uploadImage(
         context: Context,
@@ -70,7 +70,7 @@ object MediaStorageRepository {
             val resolver = context.contentResolver
             val size = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
             if (size > MAX_VIDEO_BYTES) {
-                throw IllegalArgumentException("ভিডিও সাইজ ২৫ MB-এর কম হতে হবে।")
+                throw IllegalArgumentException("ভিডিও সাইজ ১ GB-এর কম হতে হবে।")
             }
             val mime = resolver.getType(uri) ?: "video/mp4"
             val ext = if (mime.contains("webm")) "webm" else "mp4"
@@ -92,7 +92,7 @@ object MediaStorageRepository {
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             require(file.exists() && file.length() > 0L) { "ভয়েস রেকর্ডিং খালি।" }
-            require(file.length() <= MAX_AUDIO_BYTES) { "ভয়েস মেসেজ ৮ MB-এর কম হতে হবে।" }
+            require(file.length() <= MAX_AUDIO_BYTES) { "ভয়েস মেসেজ ১ GB-এর কম হতে হবে।" }
             val ref = Firebase.storage.reference.child("$folder/${UUID.randomUUID()}.m4a")
             ref.putFile(Uri.fromFile(file)).await()
             ref.downloadUrl.await().toString()
@@ -105,7 +105,7 @@ object MediaStorageRepository {
         }
     }
 
-    private const val MAX_DOC_BYTES = 15 * 1024 * 1024L // 15 MB
+    private const val MAX_DOC_BYTES = 1024L * 1024L * 1024L // 1 GB
 
     data class UploadedDocument(
         val url: String,
@@ -133,7 +133,7 @@ object MediaStorageRepository {
             if (sizeBytes <= 0L) {
                 sizeBytes = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
             }
-            require(sizeBytes <= MAX_DOC_BYTES) { "ডকুমেন্ট সাইজ ১৫ MB-এর কম হতে হবে।" }
+            require(sizeBytes <= MAX_DOC_BYTES) { "ডকুমেন্ট সাইজ ১ GB-এর কম হতে হবে।" }
             val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80)
             val ref = Firebase.storage.reference.child("$folder/${UUID.randomUUID()}_$safeName")
             ref.putFile(uri).await()

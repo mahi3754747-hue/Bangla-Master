@@ -97,16 +97,6 @@ fun AnimatedTitleChip(
         ),
         label = "title_shimmer"
     )
-    val glowScale by transition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "title_glow"
-    )
-
     val (colors, icon) = when (title) {
         PlayerTitle.WINNING_TITLE -> listOf(Color(0xFFF59E0B), Color(0xFFFFE066), Color(0xFFEA580C)) to Icons.Rounded.EmojiEvents
         PlayerTitle.KILL_TITLE -> listOf(Color(0xFFEF4444), Color(0xFFFB7185), Color(0xFFF97316)) to Icons.Rounded.LocalFireDepartment
@@ -121,7 +111,6 @@ fun AnimatedTitleChip(
 
     Row(
         modifier = modifier
-            .scale(glowScale)
             .clip(RoundedCornerShape(999.dp))
             .background(brush)
             .primeShimmerSweep(durationMillis = 2200, shimmerAlpha = 0.48f, cornerRadius = 999.dp)
@@ -364,13 +353,6 @@ fun FreeFireLevelBadge(
         animationSpec = infiniteRepeatable(tween(2100, easing = LinearEasing), RepeatMode.Restart),
         label = "lvl_shimmer"
     )
-    val pulse by inf.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(tween(1300), RepeatMode.Reverse),
-        label = "lvl_pulse"
-    )
-
     val (gradColors, borderCol) = when {
         safeLevel >= 50L -> listOf(Color(0xFFDC2626), Color(0xFFF59E0B), Color(0xFF9333EA)) to Color(0xFFFDE047)
         safeLevel >= 25L -> listOf(Color(0xFF7C3AED), Color(0xFFEC4899), Color(0xFFF59E0B)) to Color(0xFFFBCFE8)
@@ -389,7 +371,6 @@ fun FreeFireLevelBadge(
         color = Color.Transparent,
         shadowElevation = 5.dp,
         modifier = modifier
-            .scale(pulse)
             .clip(RoundedCornerShape(10.dp))
             .combinedClickable(
                 onClick = { showPopup = true },

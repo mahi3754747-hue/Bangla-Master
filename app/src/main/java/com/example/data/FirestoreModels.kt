@@ -511,6 +511,11 @@ data class AppSettings(
     val bkashNumber: String = TournamentCatalog.SAMPLE_SEND_MONEY_NUMBER,
     val nagadNumber: String = TournamentCatalog.SAMPLE_SEND_MONEY_NUMBER,
     val rocketNumber: String = TournamentCatalog.SAMPLE_SEND_MONEY_NUMBER,
+    val upayNumber: String = TournamentCatalog.SAMPLE_SEND_MONEY_NUMBER,
+    val bkashEnabled: Boolean = true,
+    val nagadEnabled: Boolean = true,
+    val rocketEnabled: Boolean = true,
+    val upayEnabled: Boolean = true,
     val marqueeText: String = "Booyah by BM_RAFI_YT  •  ৳1,500 Winner: PRO_TANVIR  •  RX. APURBO. 69  •  Daily Free Spin LIVE!",
     val winnersTickerText: String = "Booyah by IFN-SAMIR7, RX. APURBO. 69, BM_NAHID_X, PRO_TANVIR",
     val popupTitle: String = "Bangla Master Notice",
@@ -529,6 +534,34 @@ data class AppSettings(
     val matchAutoDeleteMinutes: Long = 5L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class TopUpPackageDoc(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val diamonds: String = "",
+    val bonusLabel: String = "",
+    val priceBdt: Long = 0L,
+    val badge: String = "",
+    val active: Boolean = true,
+    val sortOrder: Int = 0,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toUiPackage(): TopUpPackage {
+        val diamondInt = diamonds.filter { it.isDigit() }.toIntOrNull()
+            ?: name.filter { it.isDigit() }.toIntOrNull()
+            ?: 0
+        return TopUpPackage(
+            id = id.ifBlank { "pkg_${priceBdt}_${diamonds.filter { it.isLetterOrDigit() }}" },
+            name = name.ifBlank { "$diamonds Diamond" },
+            diamonds = diamondInt,
+            bonusLabel = bonusLabel.ifBlank { "Direct UID" },
+            priceBdt = priceBdt.toInt(),
+            badge = badge.ifBlank { null }
+        )
+    }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -563,8 +596,12 @@ data class FairPlayReportDoc(
     val suspectUid: String = "",
     val suspectIgn: String = "",
     val matchTitle: String = "",
+    val matchFee: String = "",
+    val matchTime: String = "",
+    val matchDate: String = "",
     val category: String = "Hack / Aimbot",
     val description: String = "",
+    val evidenceUrl: String = "",
     val status: String = "OPEN",
     val adminNote: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,

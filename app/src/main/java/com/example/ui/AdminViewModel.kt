@@ -7,6 +7,7 @@ import com.example.data.AdminRepository
 import com.example.data.AdminRoleDoc
 import com.example.data.AppSettings
 import com.example.data.FairPlayReportDoc
+import com.example.data.TopUpPackageDoc
 import com.example.data.GameModeDoc
 import com.example.data.MatchRegistration
 import com.example.data.MissionDoc
@@ -101,6 +102,10 @@ class AdminViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), RulesConfig())
 
     val missions: StateFlow<List<MissionDoc>> = v2Repo.observeMissions()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val topUpPackages: StateFlow<List<TopUpPackageDoc>> = adminRepo.observeAllTopUpPackages()
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -209,6 +214,16 @@ class AdminViewModel(
     fun rejectTopUp(order: TopUpOrder, reason: String = "") =
         runAction("${order.packageName} বাতিল ও রিফান্ড প্রসেস হয়েছে!") {
             adminRepo.rejectTopUpOrder(order, reason)
+        }
+
+    fun saveTopUpPackage(pkg: TopUpPackageDoc) =
+        runAction("টপ-আপ প্যাকেজ '${pkg.diamonds}' সেভ হয়েছে!") {
+            adminRepo.saveTopUpPackage(pkg)
+        }
+
+    fun deleteTopUpPackage(id: String) =
+        runAction("টপ-আপ প্যাকেজ ডিলিট করা হয়েছে।") {
+            adminRepo.deleteTopUpPackage(id)
         }
 
     fun approveVideoPromo(promo: VideoPromoSubmission, reward: Long) =

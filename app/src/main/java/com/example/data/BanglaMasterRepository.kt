@@ -188,6 +188,19 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    fun observeTopUpPackages(): Flow<List<TopUpPackageDoc>> = flow {
+        emitAll(
+            db.collection("topUpPackages")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(TopUpPackageDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .filter { it.active }
+                        .sortedWith(compareBy<TopUpPackageDoc> { it.sortOrder }.thenBy { it.priceBdt })
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
     fun observePublicLeaderboard(): Flow<List<PublicLeaderboardDoc>> = flow {
         emitAll(
             db.collection("publicLeaderboard")
@@ -965,24 +978,33 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
         matchTitle: String,
         category: String,
         description: String,
-        profile: UserProfile?
+        profile: UserProfile?,
+        matchFee: String = "",
+        matchTime: String = "",
+        matchDate: String = "",
+        evidenceUrl: String = ""
     ): Result<Unit> = runCatching {
         val uid = requireUserId()
         val cleanSuspectUid = suspectUid.trim().take(30)
-        val cleanDesc = description.trim().take(500)
-        require(cleanSuspectUid.length >= 4 || suspectIgn.trim().length >= 2) {
+        val cleanIgn = suspectIgn.trim().take(40)
+        val cleanDesc = description.trim().take(580)
+        require(cleanSuspectUid.length >= 4 || cleanIgn.length >= 2) {
             "সন্দেহজনক প্লেয়ারের UID অথবা IGN লিখুন।"
         }
-        require(cleanDesc.length >= 10) { "ঘটনার সংক্ষিপ্ত বিবরণ লিখুন (কমপক্ষে ১০ অক্ষর)।" }
+        require(cleanDesc.length >= 5) { "ঘটনার সংক্ষিপ্ত বিবরণ লিখুন (কমপক্ষে ৫ অক্ষর)।" }
         db.collection("fairPlayReports").document().set(
             mapOf(
                 "reporterUid" to uid,
                 "reporterName" to (profile?.displayName?.ifBlank { "Player" } ?: "Player").take(60),
                 "suspectUid" to cleanSuspectUid,
-                "suspectIgn" to suspectIgn.trim().take(40),
+                "suspectIgn" to cleanIgn,
                 "matchTitle" to matchTitle.trim().take(100),
-                "category" to category.trim().ifBlank { "HACK" }.take(30),
+                "matchFee" to matchFee.trim().take(40),
+                "matchTime" to matchTime.trim().take(40),
+                "matchDate" to matchDate.trim().take(40),
+                "category" to category.trim().ifBlank { "হ্যাক / চিট ব্যবহার" }.take(60),
                 "description" to cleanDesc,
+                "evidenceUrl" to evidenceUrl.trim().take(250_000),
                 "status" to "OPEN",
                 "adminNote" to "",
                 "createdAt" to FieldValue.serverTimestamp(),

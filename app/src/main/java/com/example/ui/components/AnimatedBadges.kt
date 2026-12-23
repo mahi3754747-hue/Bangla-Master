@@ -2,12 +2,18 @@ package com.example.ui.components
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -151,6 +157,28 @@ fun Modifier.primeGlowBorder(
  * (Moderator, Esports Pro, Content Creators V-I..V-III, Prime 1..8) plus classic badges,
  * all animated with the Video 3 diagonal specular metallic light-sweep shimmer.
  */
+/**
+ * Smooth, non-bouncing fade-and-rise entrance modifier for cards & sections.
+ */
+fun Modifier.premiumCardEntrance(
+    delayMillis: Int = 0,
+    durationMillis: Int = 420,
+    offsetY: Float = 26f
+): Modifier = composed {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (delayMillis > 0) delay(delayMillis.toLong())
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = durationMillis, easing = FastOutSlowInEasing)
+        )
+    }
+    graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * offsetY
+    }
+}
+
 @Composable
 fun AnimatedBadgeChip(
     badgeId: String,
@@ -165,20 +193,11 @@ fun AnimatedBadgeChip(
         badge == PlayerBadge.MODERATOR
 
     val transition = rememberInfiniteTransition(label = "badge_${badge.id}")
-    val pulse by transition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = if (isUltraPremium) 1.06f else 1.03f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isUltraPremium) 1050 else 1350),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
     val glowAlpha by transition.animateFloat(
-        initialValue = 0.55f,
+        initialValue = 0.58f,
         targetValue = 0.98f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400),
+            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "glow_a"
@@ -190,7 +209,6 @@ fun AnimatedBadgeChip(
 
     Row(
         modifier = modifier
-            .scale(if (isUltraPremium || badge == PlayerBadge.V_BADGE || badge == PlayerBadge.PRO_BADGE) pulse else 1f)
             .clip(chipShape)
             .background(bgBrush)
             .primeShimmerSweep(

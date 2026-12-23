@@ -78,9 +78,15 @@ import com.example.ui.theme.SunsetOrange
 fun TopUpScreen(
     profile: UserProfile?,
     topUpOrders: List<TopUpOrder>,
+    dynamicPackages: List<com.example.data.TopUpPackageDoc> = emptyList(),
     bkashNumber: String,
     nagadNumber: String,
     rocketNumber: String,
+    upayNumber: String = bkashNumber,
+    bkashEnabled: Boolean = true,
+    nagadEnabled: Boolean = true,
+    rocketEnabled: Boolean = true,
+    upayEnabled: Boolean = true,
     isBusy: Boolean,
     onBack: () -> Unit,
     onOrderTopUp: (TopUpPackage, String, String, String) -> Unit,
@@ -90,7 +96,14 @@ fun TopUpScreen(
     BackHandler(onBack = onBack)
 
     var selectedPkg by remember { mutableStateOf<TopUpPackage?>(null) }
-    val packageRows = remember { TournamentCatalog.topUpPackages.chunked(2) }
+    val packageRows = remember(dynamicPackages) {
+        val list = if (dynamicPackages.isNotEmpty()) {
+            dynamicPackages.map { it.toUiPackage() }
+        } else {
+            TournamentCatalog.topUpPackages
+        }
+        list.chunked(2)
+    }
 
     Column(
         modifier = Modifier
@@ -293,6 +306,11 @@ fun TopUpScreen(
             bkashNumber = bkashNumber,
             nagadNumber = nagadNumber,
             rocketNumber = rocketNumber,
+            upayNumber = upayNumber,
+            bkashEnabled = bkashEnabled,
+            nagadEnabled = nagadEnabled,
+            rocketEnabled = rocketEnabled,
+            upayEnabled = upayEnabled,
             onDismiss = { selectedPkg = null },
             onConfirm = { uid, method, trxId ->
                 selectedPkg = null
@@ -372,6 +390,11 @@ private fun TopUpOrderDialog(
     bkashNumber: String,
     nagadNumber: String,
     rocketNumber: String,
+    upayNumber: String = bkashNumber,
+    bkashEnabled: Boolean = true,
+    nagadEnabled: Boolean = true,
+    rocketEnabled: Boolean = true,
+    upayEnabled: Boolean = true,
     onDismiss: () -> Unit,
     onConfirm: (uid: String, method: String, trxId: String) -> Unit,
     onAddMoneyClick: () -> Unit,
@@ -379,7 +402,21 @@ private fun TopUpOrderDialog(
 ) {
     val clipboard = LocalClipboardManager.current
     var uid by remember { mutableStateOf(defaultUid) }
-    var method by remember { mutableStateOf(if (walletBalance >= pkg.priceBdt) "Wallet" else "bKash") }
+    val availableMethods = remember(bkashEnabled, nagadEnabled, rocketEnabled, upayEnabled) {
+        buildList {
+            add("Wallet")
+            if (bkashEnabled) add("bKash")
+            if (nagadEnabled) add("Nagad")
+            if (rocketEnabled) add("Rocket")
+            if (upayEnabled) add("Upay")
+        }
+    }
+    var method by remember(availableMethods, walletBalance, pkg.priceBdt) {
+        mutableStateOf(
+            if (walletBalance >= pkg.priceBdt) "Wallet"
+            else availableMethods.firstOrNull { it != "Wallet" } ?: "Wallet"
+        )
+    }
     var trxId by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -389,6 +426,7 @@ private fun TopUpOrderDialog(
         "bKash" -> bkashNumber
         "Nagad" -> nagadNumber
         "Rocket" -> rocketNumber
+        "Upay" -> upayNumber
         else -> ""
     }
 
@@ -405,7 +443,7 @@ private fun TopUpOrderDialog(
                     fontWeight = FontWeight.SemiBold
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(listOf("Wallet", "bKash", "Nagad", "Rocket")) { option ->
+                    items(availableMethods) { option ->
                         FilterChip(
                             selected = method == option,
                             onClick = { method = option; error = null },

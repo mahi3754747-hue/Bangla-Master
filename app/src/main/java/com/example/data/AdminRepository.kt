@@ -1046,6 +1046,11 @@ class AdminRepository(private val db: FirebaseFirestore) {
             "bkashNumber" to cleanBkash.ifBlank { cleanSend },
             "nagadNumber" to settings.nagadNumber.trim().ifBlank { cleanSend }.take(25),
             "rocketNumber" to settings.rocketNumber.trim().ifBlank { cleanSend }.take(25),
+            "upayNumber" to settings.upayNumber.trim().ifBlank { cleanSend }.take(25),
+            "bkashEnabled" to settings.bkashEnabled,
+            "nagadEnabled" to settings.nagadEnabled,
+            "rocketEnabled" to settings.rocketEnabled,
+            "upayEnabled" to settings.upayEnabled,
             "marqueeText" to settings.marqueeText.trim().ifBlank { "Welcome to Bangla Master!" }.take(300),
             "winnersTickerText" to settings.winnersTickerText.trim().take(400),
             "popupTitle" to settings.popupTitle.trim().ifBlank { "Bangla Master Notice" }.take(80),
@@ -1065,6 +1070,46 @@ class AdminRepository(private val db: FirebaseFirestore) {
             "updatedAt" to FieldValue.serverTimestamp()
         )
         db.collection("appConfig").document("settings").set(payload).await()
+    }
+
+    // --- Admin Top-Up Package CRUD ---
+    fun observeAllTopUpPackages(): Flow<List<TopUpPackageDoc>> = flow {
+        emitAll(
+            db.collection("topUpPackages")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(TopUpPackageDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedWith(compareBy<TopUpPackageDoc> { it.sortOrder }.thenBy { it.priceBdt })
+                }
+                .catch { emit(emptyList()) }
+        )
+    }
+
+    suspend fun saveTopUpPackage(pkg: TopUpPackageDoc): Result<Unit> = runCatching {
+        requireAdmin()
+        val diamonds = pkg.diamonds.trim().take(50)
+        require(diamonds.isNotBlank()) { "ডায়মন্ড পরিমাণ লিখুন (যেমন: 115 Diamond)।" }
+        require(pkg.priceBdt in 1L..100_000L) { "সঠিক মূল্য লিখুন (৳1–৳100,000)।" }
+        val cleanId = pkg.id.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_").take(50)
+            .ifBlank { "pkg_${System.currentTimeMillis()}" }
+        val displayName = pkg.name.trim().ifBlank { diamonds }.take(60)
+        val payload = mapOf(
+            "name" to displayName,
+            "diamonds" to diamonds,
+            "bonusLabel" to pkg.bonusLabel.trim().ifBlank { "Direct UID" }.take(50),
+            "priceBdt" to pkg.priceBdt,
+            "badge" to pkg.badge.trim().take(24),
+            "active" to pkg.active,
+            "sortOrder" to pkg.sortOrder.coerceIn(0, 1000),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("topUpPackages").document(cleanId).set(payload).await()
+    }
+
+    suspend fun deleteTopUpPackage(id: String): Result<Unit> = runCatching {
+        requireAdmin()
+        require(id.isNotBlank()) { "প্যাকেজ ID পাওয়া যায়নি।" }
+        db.collection("topUpPackages").document(id.trim()).delete().await()
     }
 
     // --- Owner-only Admin Mode (delegate / revoke Admin Panel access) ---

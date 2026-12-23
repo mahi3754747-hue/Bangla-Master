@@ -192,6 +192,11 @@ service cloud.firestore {
         (!('bkashNumber' in data) || (data.bkashNumber is string && data.bkashNumber.size() <= 25)) &&
         (!('nagadNumber' in data) || (data.nagadNumber is string && data.nagadNumber.size() <= 25)) &&
         (!('rocketNumber' in data) || (data.rocketNumber is string && data.rocketNumber.size() <= 25)) &&
+        (!('upayNumber' in data) || (data.upayNumber is string && data.upayNumber.size() <= 25)) &&
+        (!('bkashEnabled' in data) || data.bkashEnabled is bool) &&
+        (!('nagadEnabled' in data) || data.nagadEnabled is bool) &&
+        (!('rocketEnabled' in data) || data.rocketEnabled is bool) &&
+        (!('upayEnabled' in data) || data.upayEnabled is bool) &&
         (!('winnersTickerText' in data) || (data.winnersTickerText is string && data.winnersTickerText.size() <= 400)) &&
         (!('referralBonus' in data) || (data.referralBonus is int && data.referralBonus >= 0 && data.referralBonus <= 500)) &&
         (!('welcomeBonusEnabled' in data) || data.welcomeBonusEnabled is bool) &&
@@ -258,7 +263,7 @@ service cloud.firestore {
         (!('mediaType' in data) || data.mediaType in ['TEXT', 'PHOTO', 'VIDEO', 'VOICE', 'DOCUMENT']) &&
         (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 250000)) &&
         (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 120)) &&
-        (!('fileSizeBytes' in data) || (data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 30000000)) &&
+        (!('fileSizeBytes' in data) || (data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 1073741824)) &&
         (!('mediaDurationSec' in data) || (data.mediaDurationSec is int && data.mediaDurationSec >= 0 && data.mediaDurationSec <= 600)) &&
         isValidTimestamp(data.createdAt);
     }
@@ -332,6 +337,17 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(modeId);
     }
 
+    // --- /topUpPackages/{pkgId} (Admin-managed Diamond Top-Up Packages) ---
+    match /topUpPackages/{pkgId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(pkgId) &&
+        incoming().diamonds is string && incoming().diamonds.size() >= 1 && incoming().diamonds.size() <= 50 &&
+        incoming().priceBdt is int && incoming().priceBdt >= 1 && incoming().priceBdt <= 100000 &&
+        incoming().active is bool &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin() && isValidId(pkgId);
+    }
+
     // --- /tournaments/{tournamentId} ---
     match /tournaments/{tournamentId} {
       allow get, list: if isSignedIn();
@@ -385,7 +401,12 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         isValidId(reportId) &&
         incoming().reporterUid == request.auth.uid &&
-        incoming().suspectUid is string && incoming().suspectUid.size() >= 5 && incoming().suspectUid.size() <= 30 &&
+        incoming().suspectUid is string && incoming().suspectUid.size() <= 30 &&
+        (!('suspectIgn' in incoming()) || (incoming().suspectIgn is string && incoming().suspectIgn.size() <= 40)) &&
+        (!('matchFee' in incoming()) || (incoming().matchFee is string && incoming().matchFee.size() <= 40)) &&
+        (!('matchTime' in incoming()) || (incoming().matchTime is string && incoming().matchTime.size() <= 40)) &&
+        (!('matchDate' in incoming()) || (incoming().matchDate is string && incoming().matchDate.size() <= 40)) &&
+        (!('evidenceUrl' in incoming()) || (incoming().evidenceUrl is string && incoming().evidenceUrl.size() <= 250000)) &&
         incoming().category is string && incoming().category.size() >= 2 && incoming().category.size() <= 60 &&
         incoming().description is string && incoming().description.size() >= 5 && incoming().description.size() <= 600 &&
         incoming().status == 'OPEN' &&

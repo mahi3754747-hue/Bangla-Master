@@ -9,6 +9,7 @@ import com.example.data.BanglaMasterRepository
 import com.example.data.CustomSpinGrantDoc
 import com.example.data.DefaultPresets
 import com.example.data.FairPlayReportDoc
+import com.example.data.TopUpPackageDoc
 import com.example.data.FreeMatchTicketDoc
 import com.example.data.GameCategory
 import com.example.data.GameModeDoc
@@ -175,6 +176,10 @@ class BanglaMasterViewModel(
     val tournaments: StateFlow<List<TournamentDoc>> =
         repository.observeTournaments()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DefaultPresets.defaultTournaments)
+
+    val topUpPackages: StateFlow<List<TopUpPackageDoc>> =
+        repository.observeTopUpPackages()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val publicLeaderboard: StateFlow<List<PublicLeaderboardDoc>> =
         repository.observePublicLeaderboard()
@@ -550,12 +555,27 @@ class BanglaMasterViewModel(
         matchTitle: String,
         category: String,
         description: String,
+        matchFee: String = "",
+        matchTime: String = "",
+        matchDate: String = "",
+        evidenceUrl: String = "",
         onSuccess: () -> Unit = {}
     ) {
         val profile = (profileState.value as? UiState.Success)?.data
         viewModelScope.launch {
             _isBusy.value = true
-            val res = repository.submitFairPlayReport(suspectUid, suspectIgn, matchTitle, category, description, profile)
+            val res = repository.submitFairPlayReport(
+                suspectUid = suspectUid,
+                suspectIgn = suspectIgn,
+                matchTitle = matchTitle,
+                category = category,
+                description = description,
+                profile = profile,
+                matchFee = matchFee,
+                matchTime = matchTime,
+                matchDate = matchDate,
+                evidenceUrl = evidenceUrl
+            )
             _isBusy.value = false
             res.onSuccess {
                 _events.tryEmit("Fair Play রিপোর্ট অ্যাডমিনের কাছে পাঠানো হয়েছে!")

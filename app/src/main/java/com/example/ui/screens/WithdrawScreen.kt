@@ -70,23 +70,30 @@ import com.example.ui.theme.TextPrimary
 fun WithdrawScreen(
     profile: UserProfile?,
     minWithdraw: Long,
+    bkashEnabled: Boolean = true,
+    nagadEnabled: Boolean = true,
+    rocketEnabled: Boolean = true,
+    upayEnabled: Boolean = true,
     isBusy: Boolean,
     onBack: () -> Unit,
     onSubmitWithdraw: (amount: Int, method: String, accountNumber: String) -> Unit
 ) {
     BackHandler(onBack = onBack)
 
-    var selectedMethod by remember { mutableStateOf("bKash") }
     var mobileNumber by remember(profile?.mobileNumber) { mutableStateOf(profile?.mobileNumber.orEmpty()) }
     var amountText by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val available = profile?.winningBalance ?: 0L
     val methodOptions = listOf(
-        Triple("bKash", BkashPink, R.drawable.logo_bkash),
-        Triple("Nagad", NagadOrange, R.drawable.logo_nagad),
-        Triple("Rocket", RocketPurple, R.drawable.logo_rocket)
+        Triple("bKash", BkashPink, R.drawable.logo_bkash to bkashEnabled),
+        Triple("Nagad", NagadOrange, R.drawable.logo_nagad to nagadEnabled),
+        Triple("Rocket", RocketPurple, R.drawable.logo_rocket to rocketEnabled),
+        Triple("Upay", com.example.ui.theme.UpayBlue, null to upayEnabled)
     )
+    var selectedMethod by remember(bkashEnabled, nagadEnabled, rocketEnabled, upayEnabled) {
+        mutableStateOf(methodOptions.firstOrNull { it.third.second }?.first ?: "bKash")
+    }
 
     Column(
         modifier = Modifier
@@ -162,13 +169,19 @@ fun WithdrawScreen(
                         Text("Select Payment Method", color = LightTextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            methodOptions.forEach { (name, accentColor, logoRes) ->
-                                val active = selectedMethod == name
+                            methodOptions.forEach { (name, accentColor, logoPair) ->
+                                val (logoRes, isEnabled) = logoPair
+                                val active = selectedMethod == name && isEnabled
                                 Surface(
-                                    onClick = { selectedMethod = name },
-                                    color = if (active) accentColor.copy(alpha = 0.08f) else Color.White,
+                                    onClick = { if (isEnabled) selectedMethod = name },
+                                    enabled = isEnabled,
+                                    color = when {
+                                        !isEnabled -> Color(0xFFF1F5F9)
+                                        active -> accentColor.copy(alpha = 0.1f)
+                                        else -> Color.White
+                                    },
                                     shape = RoundedCornerShape(14.dp),
                                     border = BorderStroke(
                                         if (active) 2.dp else 1.dp,
@@ -182,24 +195,44 @@ fun WithdrawScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                                            .padding(horizontal = 4.dp, vertical = 6.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Center
                                     ) {
-                                        Image(
-                                            painter = painterResource(logoRes),
-                                            contentDescription = name,
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(34.dp)
-                                        )
+                                        if (logoRes != null) {
+                                            Image(
+                                                painter = painterResource(logoRes),
+                                                contentDescription = name,
+                                                contentScale = ContentScale.Fit,
+                                                alpha = if (isEnabled) 1f else 0.35f,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(30.dp)
+                                            )
+                                        } else {
+                                            Surface(
+                                                color = if (isEnabled) com.example.ui.theme.UpayYellow else Color(0xFFCBD5E1),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    "Upay",
+                                                    color = com.example.ui.theme.UpayBlue,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontSize = 11.sp,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
                                         Spacer(Modifier.height(2.dp))
                                         Text(
-                                            text = name,
-                                            color = if (active) accentColor else LightTextSecondary,
+                                            text = if (isEnabled) name else "OFF",
+                                            color = when {
+                                                !isEnabled -> Color(0xFFDC2626)
+                                                active -> accentColor
+                                                else -> LightTextSecondary
+                                            },
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp
+                                            fontSize = 10.sp
                                         )
                                     }
                                 }

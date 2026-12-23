@@ -424,7 +424,7 @@ fun UnifiedConversationScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Video (≤25 MB)") },
+                            text = { Text("Video (≤1 GB)") },
                             leadingIcon = { Icon(Icons.Rounded.Videocam, contentDescription = null, tint = BrandBlue) },
                             onClick = {
                                 showAttachMenu = false
@@ -432,7 +432,7 @@ fun UnifiedConversationScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Document (PDF/DOC/ZIP ≤15 MB)") },
+                            text = { Text("Document (PDF/DOC/ZIP ≤1 GB)") },
                             leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null, tint = BrandViolet) },
                             onClick = {
                                 showAttachMenu = false

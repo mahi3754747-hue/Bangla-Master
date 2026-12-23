@@ -33,9 +33,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -469,14 +471,34 @@ private fun AdminPortalAuthenticatedHost(
                             )
                         }
                     }
-                    OutlinedButton(
-                        onClick = onSwitchToPlayerApp,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.height(48.dp).testTag("admin_switch_to_player_app")
-                    ) {
-                        Icon(Icons.Rounded.SportsEsports, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                        Spacer(Modifier.width(4.dp))
-                        Text("User App", fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        IconButton(
+                            onClick = {
+                                val ok = com.example.util.RoomNotificationHelper.pinAdminPortalShortcut(context)
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (ok) "হোম স্ক্রিনে 'BM Admin' আলাদা আইকন পিন করার রিকোয়েস্ট পাঠানো হয়েছে!"
+                                        else "এই লঞ্চারে পিন শর্টকাট সাপোর্ট নেই; অ্যাপ আইকনে লং-প্রেস করে BM Admin ওপেন করুন।"
+                                    )
+                                }
+                            },
+                            modifier = Modifier.testTag("admin_pin_shortcut_button")
+                        ) {
+                            Icon(
+                                Icons.Rounded.AddToHomeScreen,
+                                contentDescription = "Pin BM Admin icon",
+                                tint = BrandGold
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onSwitchToPlayerApp,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(48.dp).testTag("admin_switch_to_player_app")
+                        ) {
+                            Icon(Icons.Rounded.SportsEsports, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                            Spacer(Modifier.width(4.dp))
+                            Text("User App", fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

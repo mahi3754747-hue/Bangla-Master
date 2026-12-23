@@ -318,6 +318,7 @@ private fun AuthenticatedArenaApp(
     val rulesConfig by viewModel.rulesConfig.collectAsStateWithLifecycle()
     val gameModes by viewModel.gameModes.collectAsStateWithLifecycle()
     val tournaments by viewModel.tournaments.collectAsStateWithLifecycle()
+    val topUpPackages by viewModel.topUpPackages.collectAsStateWithLifecycle()
     val publicLeaderboard by viewModel.publicLeaderboard.collectAsStateWithLifecycle()
     val teams by viewModel.teams.collectAsStateWithLifecycle()
     val myFairPlayReports by viewModel.myFairPlayReports.collectAsStateWithLifecycle()
@@ -449,16 +450,15 @@ private fun AuthenticatedArenaApp(
         } else {
             loaded.forEach { n ->
                 if (n.id.isNotBlank() && n.id !in seenNotifIds && n.unread) {
-                    if (n.category == "ROOM" || n.roomId.isNotBlank() || n.roomPassword.isNotBlank()) {
-                        RoomNotificationHelper.showRoomAlert(
-                            context = context,
-                            notifId = n.id.hashCode(),
-                            title = n.title,
-                            body = n.body,
-                            roomId = n.roomId,
-                            roomPassword = n.roomPassword
-                        )
-                    }
+                    RoomNotificationHelper.showAdminOrRoomAlert(
+                        context = context,
+                        notifId = n.id.hashCode(),
+                        title = n.title,
+                        body = n.body,
+                        category = n.category,
+                        roomId = n.roomId,
+                        roomPassword = n.roomPassword
+                    )
                 }
             }
             seenNotifIds = seenNotifIds + currentIds
@@ -617,6 +617,11 @@ private fun AuthenticatedArenaApp(
                     bkashNumber = appSettings.bkashNumber,
                     nagadNumber = appSettings.nagadNumber,
                     rocketNumber = appSettings.rocketNumber,
+                    upayNumber = appSettings.upayNumber,
+                    bkashEnabled = appSettings.bkashEnabled,
+                    nagadEnabled = appSettings.nagadEnabled,
+                    rocketEnabled = appSettings.rocketEnabled,
+                    upayEnabled = appSettings.upayEnabled,
                     isBusy = isBusy,
                     onBack = { viewModel.openSubScreen(SubScreen.Wallet) },
                     onHelpClick = { viewModel.openSubScreen(SubScreen.SupportChat) },
@@ -630,6 +635,10 @@ private fun AuthenticatedArenaApp(
                 SubScreen.Withdraw -> WithdrawScreen(
                     profile = profile,
                     minWithdraw = appSettings.minWithdraw,
+                    bkashEnabled = appSettings.bkashEnabled,
+                    nagadEnabled = appSettings.nagadEnabled,
+                    rocketEnabled = appSettings.rocketEnabled,
+                    upayEnabled = appSettings.upayEnabled,
                     isBusy = isBusy,
                     onBack = { viewModel.openSubScreen(SubScreen.Wallet) },
                     onSubmitWithdraw = { amount, method, accountNumber ->
@@ -694,9 +703,15 @@ private fun AuthenticatedArenaApp(
                 SubScreen.TopUp -> TopUpScreen(
                     profile = profile,
                     topUpOrders = topUpOrders,
+                    dynamicPackages = topUpPackages,
                     bkashNumber = appSettings.bkashNumber.ifBlank { appSettings.sendMoneyNumber },
                     nagadNumber = appSettings.nagadNumber.ifBlank { appSettings.sendMoneyNumber },
                     rocketNumber = appSettings.rocketNumber.ifBlank { appSettings.sendMoneyNumber },
+                    upayNumber = appSettings.upayNumber.ifBlank { appSettings.sendMoneyNumber },
+                    bkashEnabled = appSettings.bkashEnabled,
+                    nagadEnabled = appSettings.nagadEnabled,
+                    rocketEnabled = appSettings.rocketEnabled,
+                    upayEnabled = appSettings.upayEnabled,
                     isBusy = isBusy,
                     onBack = viewModel::closeSubScreen,
                     onOrderTopUp = { pkg, uid, method, trxId ->
@@ -811,11 +826,23 @@ private fun AuthenticatedArenaApp(
                     onBack = viewModel::closeSubScreen
                 )
                 SubScreen.FairPlayReport -> FairPlayReportScreen(
+                    profile = profile,
                     reports = myFairPlayReports,
                     isBusy = isBusy,
-                    onSubmit = { sUid, sIgn, mTitle, cat, desc ->
-                        viewModel.submitFairPlayReport(sUid, sIgn, mTitle, cat, desc)
+                    onSubmit = { sUid, sIgn, mTitle, cat, desc, mFee, mTime, mDate, proofUrl ->
+                        viewModel.submitFairPlayReport(
+                            suspectUid = sUid,
+                            suspectIgn = sIgn,
+                            matchTitle = mTitle,
+                            category = cat,
+                            description = desc,
+                            matchFee = mFee,
+                            matchTime = mTime,
+                            matchDate = mDate,
+                            evidenceUrl = proofUrl
+                        )
                     },
+                    onToast = viewModel::showToast,
                     onBack = viewModel::closeSubScreen
                 )
                 SubScreen.SupportTickets -> SupportTicketsScreen(

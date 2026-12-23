@@ -29,23 +29,39 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.MediaStorageRepository
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -374,102 +390,532 @@ private fun ProDarkStatTile(label: String, value: String, tint: Color, modifier:
     }
 }
 
-// --- 4. Fair Play Report Screen ---
+// --- 4. Fair Play Report Screen (Dark Emerald-Obsidian Redesign matching Screenshot 3) ---
 @Composable
 fun FairPlayReportScreen(
+    profile: UserProfile? = null,
     reports: List<FairPlayReportDoc>,
     isBusy: Boolean,
-    onSubmit: (suspectUid: String, suspectIgn: String, matchTitle: String, category: String, description: String) -> Unit,
+    onSubmit: (
+        suspectUid: String,
+        suspectIgn: String,
+        matchTitle: String,
+        category: String,
+        description: String,
+        matchFee: String,
+        matchTime: String,
+        matchDate: String,
+        evidenceUrl: String
+    ) -> Unit,
+    onToast: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
-    var suspectUid by remember { mutableStateOf("") }
-    var suspectIgn by remember { mutableStateOf("") }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val reporterIdLabel = profile?.ign?.ifBlank { profile.displayName }?.ifBlank { profile.userId.take(10) } ?: "PLAYER"
     var matchTitle by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("HACK") }
+    var matchFee by remember { mutableStateOf("") }
+    var matchTime by remember { mutableStateOf("") }
+    var matchDate by remember { mutableStateOf("") }
+    var suspectIgn by remember { mutableStateOf("") }
+    var suspectUid by remember { mutableStateOf("") }
+    val reasons = remember {
+        listOf("হ্যাক / চিট ব্যবহার", "অবৈধ টিমিং", "ম্যাচের নিয়ম লঙ্ঘন", "অন্যান্য")
+    }
+    var selectedReason by remember { mutableStateOf(reasons.first()) }
     var description by remember { mutableStateOf("") }
-    val categories = listOf("HACK", "TEAMING", "TOXIC", "BUG_ABUSE")
+    var evidenceUrl by remember { mutableStateOf("") }
+    var evidenceLabel by remember { mutableStateOf("") }
+    var isUploadingProof by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+
+    val proofPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isUploadingProof = true
+                val mime = context.contentResolver.getType(uri).orEmpty()
+                val res = if (mime.startsWith("video/")) {
+                    MediaStorageRepository.uploadVideo(context, uri, "fairplay_proofs")
+                } else {
+                    MediaStorageRepository.uploadImage(context, uri, "fairplay_proofs", maxDimension = 960, allowFirestoreFallback = true)
+                }
+                isUploadingProof = false
+                res.onSuccess { url ->
+                    evidenceUrl = url
+                    evidenceLabel = if (mime.startsWith("video/")) "ভিডিও প্রমাণ যুক্ত হয়েছে ✓" else "স্ক্রিনশট যুক্ত হয়েছে ✓"
+                    onToast("প্রমাণ সফলভাবে আপলোড হয়েছে!")
+                }.onFailure { err ->
+                    onToast(err.message ?: "ফাইল আপলোড করা যায়নি।")
+                }
+            }
+        }
+    }
+
+    // Exact dark emerald-obsidian palette matching Screenshot 3
+    val rpBg = Color(0xFF07110D)
+    val rpCard = Color(0xFF0D1C16)
+    val rpFieldBg = Color(0xFF081410)
+    val rpBorder = Color(0xFF1D352B)
+    val rpEmerald = Color(0xFF22C55E)
+    val rpEmeraldDark = Color(0xFF16A34A)
+    val rpText = Color(0xFFF1F5F9)
+    val rpMuted = Color(0xFF94A3B8)
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = rpFieldBg,
+        unfocusedContainerColor = rpFieldBg,
+        focusedBorderColor = rpEmerald,
+        unfocusedBorderColor = rpBorder,
+        focusedTextColor = rpText,
+        unfocusedTextColor = rpText,
+        focusedPlaceholderColor = rpMuted.copy(alpha = 0.7f),
+        unfocusedPlaceholderColor = rpMuted.copy(alpha = 0.6f),
+        cursorColor = rpEmerald
+    )
+
+    val canSubmit = !isBusy && !isUploadingProof &&
+        (suspectUid.trim().length >= 4 || suspectIgn.trim().length >= 2) &&
+        description.trim().length >= 5
+
+    val triggerSubmit = {
+        if (canSubmit) {
+            onSubmit(
+                suspectUid.trim(),
+                suspectIgn.trim(),
+                matchTitle.trim(),
+                selectedReason,
+                description.trim(),
+                matchFee.trim(),
+                matchTime.trim(),
+                matchDate.trim(),
+                evidenceUrl
+            )
+            suspectUid = ""; suspectIgn = ""; matchTitle = ""; matchFee = ""
+            matchTime = ""; matchDate = ""; description = ""; evidenceUrl = ""; evidenceLabel = ""
+        } else {
+            onToast("অভিযুক্ত প্লেয়ারের IGN/UID ও ঘটনার বিবরণ লিখুন (কমপক্ষে ৫ অক্ষর)।")
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(rpBg)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        SimpleSubHeader(title = "Fair Play Report", onBack = onBack)
+        // Top Bar: Back | REPORT PLAYER | Circular Emerald Check
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("report_player_back_btn")) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = rpText)
+            }
+            Text(
+                text = "REPORT PLAYER",
+                color = rpText,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 15.5.sp,
+                letterSpacing = 1.2.sp,
+                modifier = Modifier.weight(1f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            IconButton(
+                onClick = triggerSubmit,
+                enabled = canSubmit,
+                modifier = Modifier.size(48.dp).testTag("report_player_check_btn")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(if (canSubmit) rpEmeraldDark else rpBorder),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Check, contentDescription = "Submit", tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
 
         LazyColumn(
-            contentPadding = PaddingValues(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // FAIR PLAY Hero Card
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+                    color = rpCard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, rpEmerald.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
                 ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = BrandRed)
-                            Spacer(Modifier.width(8.dp))
-                            Text("সন্দেহজনক প্লেয়ার রিপোর্ট করুন", fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
-                        }
-                        OutlinedTextField(
-                            value = suspectUid,
-                            onValueChange = { suspectUid = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Suspect Free Fire UID") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("FAIR PLAY", color = rpEmerald, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
+                        Text("হ্যাকার রিপোর্ট করুন", color = rpText, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            "আপনার সহযোগিতায় গড়ে উঠুক হ্যাকমুক্ত গেমিং কমিউনিটি।",
+                            color = rpMuted,
+                            fontSize = 12.sp
                         )
-                        OutlinedTextField(value = suspectIgn, onValueChange = { suspectIgn = it }, label = { Text("Suspect In-Game Name (IGN)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = matchTitle, onValueChange = { matchTitle = it }, label = { Text("Match Name / Time (Optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            categories.forEach { cat ->
-                                FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
-                            }
-                        }
-                        OutlinedTextField(
-                            value = description,
-                            onValueChange = { description = it },
-                            label = { Text("বিস্তারিত ঘটনা লিখুন (প্রমাণ/সময়)") },
-                            maxLines = 4,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Button(
-                            onClick = {
-                                onSubmit(suspectUid, suspectIgn, matchTitle, category, description)
-                                suspectUid = ""; suspectIgn = ""; matchTitle = ""; description = ""
-                            },
-                            enabled = !isBusy && (suspectUid.length >= 4 || suspectIgn.length >= 2) && description.trim().length >= 10,
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandRed),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("submit_fairplay_button")
-                        ) { Text("Submit Report to Admin", fontWeight = FontWeight.Bold) }
                     }
                 }
             }
 
-            item { Text("আমার রিপোর্টসমূহ (${reports.size})", fontWeight = FontWeight.Bold, fontSize = 14.5.sp) }
-            items(reports, key = { it.id }) { report ->
+            // Section 1: রিপোর্টকারীর তথ্য
+            item {
+                ReportSectionHeader("রিপোর্টকারীর তথ্য", rpEmerald, rpText)
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = rpCard,
+                    modifier = Modifier.fillMaxWidth().border(1.dp, rpBorder, RoundedCornerShape(16.dp))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("১. আপনার User ID", color = rpMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = rpFieldBg,
+                            modifier = Modifier.fillMaxWidth().border(1.dp, rpBorder, RoundedCornerShape(12.dp))
+                        ) {
+                            Text(
+                                text = reporterIdLabel.uppercase(),
+                                color = rpText,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                            )
+                        }
+                        Text("✓ অ্যাকাউন্ট থেকে স্বয়ংক্রিয়ভাবে যুক্ত হবে।", color = rpEmerald, fontSize = 11.sp)
+                    }
+                }
+            }
+
+            // Section 2: ম্যাচের তথ্য
+            item {
+                ReportSectionHeader("ম্যাচের তথ্য", rpEmerald, rpText)
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = rpCard,
+                    modifier = Modifier.fillMaxWidth().border(1.dp, rpBorder, RoundedCornerShape(16.dp))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("২. ম্যাচের নাম", color = rpMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            value = matchTitle,
+                            onValueChange = { matchTitle = it },
+                            placeholder = { Text("ম্যাচের নাম লিখুন") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("৩. কত টাকার ম্যাচ?", color = rpMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            value = matchFee,
+                            onValueChange = { matchFee = it },
+                            placeholder = { Text("৳ টাকার পরিমাণ লিখুন") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("৪. ম্যাচের সময়", color = rpMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                OutlinedTextField(
+                                    value = matchTime,
+                                    onValueChange = { matchTime = it },
+                                    placeholder = { Text("00:00 PM") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = fieldColors,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("৫. ম্যাচের তারিখ", color = rpMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                OutlinedTextField(
+                                    value = matchDate,
+                                    onValueChange = { matchDate = it },
+                                    placeholder = { Text("তারিখ") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = fieldColors,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section 3: অভিযুক্ত প্লেয়ারের তথ্য
+            item {
+                ReportSectionHeader("অভিযুক্ত প্লেয়ারের তথ্য", rpEmerald, rpText)
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = rpCard,
+                    modifier = Modifier.fillMaxWidth().border(1.dp, rpBorder, RoundedCornerShape(16.dp))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("৬. অভিযুক্ত প্লেয়ারের গেম আইডির নাম", color = rpMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            value = suspectIgn,
+                            onValueChange = { suspectIgn = it },
+                            placeholder = { Text("গেম আইডির নাম লিখুন") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("৭. অভিযুক্ত প্লেয়ারের Free Fire UID", color = rpMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            value = suspectUid,
+                            onValueChange = { suspectUid = it.filter { ch -> ch.isDigit() } },
+                            placeholder = { Text("UID লিখুন (যদি জানা থাকে)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("৮. অভিযোগের কারণ", color = rpMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        reasons.forEach { reason ->
+                            val selected = selectedReason == reason
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) rpEmeraldDark.copy(alpha = 0.22f) else rpFieldBg,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(
+                                        width = if (selected) 1.6.dp else 1.dp,
+                                        color = if (selected) rpEmerald else rpBorder,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { selectedReason = reason }
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (selected) "$reason  ✓" else reason,
+                                        color = if (selected) rpText else rpMuted,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 13.5.sp
+                                    )
+                                }
+                            }
+                        }
+                        Text("৯. অভিযোগের বিস্তারিত", color = rpMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            value = description,
+                            onValueChange = { description = it },
+                            placeholder = { Text("ঘটনাটি বিস্তারিত লিখুন...") },
+                            minLines = 3,
+                            maxLines = 5,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            // Section 4: অভিযোগের প্রমাণ (Dashed Upload Card)
+            item {
+                ReportSectionHeader("অভিযোগের প্রমাণ", rpEmerald, rpText)
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(rpCard)
+                        .clickable {
+                            if (!isUploadingProof) {
+                                proofPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                )
+                            }
+                        }
+                        .padding(4.dp)
+                ) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        drawRoundRect(
+                            color = rpBorder,
+                            style = Stroke(
+                                width = 3f,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                            ),
+                            cornerRadius = CornerRadius(32f, 32f)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (isUploadingProof) {
+                            CircularProgressIndicator(color = rpEmerald, modifier = Modifier.size(32.dp), strokeWidth = 2.5.dp)
+                            Text("আপলোড হচ্ছে...", color = rpEmerald, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Rounded.CloudUpload, contentDescription = "Upload proof", tint = rpText, modifier = Modifier.size(38.dp))
+                            Text(
+                                text = if (evidenceLabel.isNotBlank()) evidenceLabel else "ভিডিও অথবা স্ক্রিনশট যুক্ত করুন",
+                                color = if (evidenceLabel.isNotBlank()) rpEmerald else rpText,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                            Text("MP4 · JPG · PNG · ≤1 GB", color = rpMuted, fontSize = 11.sp)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = rpEmeraldDark.copy(alpha = 0.25f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .border(1.dp, rpEmerald.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (evidenceLabel.isNotBlank()) "✓ CHANGE FILE" else "+ SELECT FILE",
+                                        color = rpEmerald,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 12.5.sp,
+                                        letterSpacing = 0.6.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Warning Box
+            item {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                    color = Color(0xFF2B1212),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, Color(0xFF7F1D1D), RoundedCornerShape(14.dp))
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${report.suspectIgn.ifBlank { report.suspectUid }} • ${report.category}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text(report.status, color = if (report.status == "RESOLVED") BrandTeal else BrandGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
+                            Text("বিশেষ সতর্কতা", color = Color(0xFFF87171), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
-                        Text(report.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (report.adminNote.isNotBlank()) {
-                            Text("Admin: ${report.adminNote}", fontSize = 11.5.sp, color = BrandBlue, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "ইচ্ছাকৃতভাবে মিথ্যা রিপোর্ট করবেন না। যথাযথ প্রমাণ যাচাই করে অ্যাডমিন সিদ্ধান্ত গ্রহণ করবেন।",
+                            color = Color(0xFFFCA5A5).copy(alpha = 0.85f),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            // Big Emerald Submit CTA Button
+            item {
+                Button(
+                    onClick = triggerSubmit,
+                    enabled = canSubmit,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = rpEmeraldDark,
+                        contentColor = Color.White,
+                        disabledContainerColor = rpEmeraldDark.copy(alpha = 0.4f)
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(58.dp)
+                        .testTag("submit_fairplay_button")
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("রিপোর্ট জমা দিন", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        Text("SUBMIT REPORT", fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 0.8.sp)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "🔒 রিপোর্টকারীর পরিচয় গোপন রাখা হবে।",
+                    color = rpMuted,
+                    fontSize = 11.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // Collapsible MY REPORT HISTORY button + list
+            item {
+                TextButton(
+                    onClick = { showHistory = !showHistory },
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text(
+                        text = if (showHistory) "HIDE REPORT HISTORY (${reports.size})" else "MY REPORT HISTORY (${reports.size})",
+                        color = rpEmerald,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.5.sp,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+            }
+
+            if (showHistory) {
+                items(reports, key = { it.id }) { report ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = rpCard,
+                        modifier = Modifier.fillMaxWidth().border(1.dp, rpBorder, RoundedCornerShape(14.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    "${report.suspectIgn.ifBlank { report.suspectUid }} • ${report.category}",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    color = rpText
+                                )
+                                Text(
+                                    report.status,
+                                    color = if (report.status == "RESOLVED") rpEmerald else BrandGold,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(report.description, fontSize = 12.sp, color = rpMuted)
+                            if (report.adminNote.isNotBlank()) {
+                                Text("Admin: ${report.adminNote}", fontSize = 11.5.sp, color = rpEmerald, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReportSectionHeader(title: String, dotColor: Color, textColor: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+        Text(title, color = textColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
     }
 }
 

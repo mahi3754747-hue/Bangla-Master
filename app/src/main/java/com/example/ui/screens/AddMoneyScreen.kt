@@ -96,6 +96,11 @@ fun AddMoneyScreen(
     bkashNumber: String = sendMoneyNumber,
     nagadNumber: String = sendMoneyNumber,
     rocketNumber: String = sendMoneyNumber,
+    upayNumber: String = sendMoneyNumber,
+    bkashEnabled: Boolean = true,
+    nagadEnabled: Boolean = true,
+    rocketEnabled: Boolean = true,
+    upayEnabled: Boolean = true,
     isBusy: Boolean,
     onBack: () -> Unit,
     onHelpClick: () -> Unit,
@@ -104,7 +109,6 @@ fun AddMoneyScreen(
 ) {
     var step by remember { mutableIntStateOf(1) }
     var amountInput by remember { mutableStateOf("100") }
-    var selectedMethod by remember { mutableStateOf("bKash") }
     var trxId by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val invoiceId = remember { "INV${Random.nextInt(100000, 999999)}" }
@@ -114,7 +118,7 @@ fun AddMoneyScreen(
         if (step > 1) step -= 1 else onBack()
     }
 
-    val methods = remember {
+    val allMethods = remember {
         listOf(
             PaymentMethodSpec("bKash", "bKash", "Recommended", "Gateway · +2%", BkashPink, logoRes = R.drawable.logo_bkash),
             PaymentMethodSpec("Nagad", "Nagad", null, "Send Money", NagadOrange, logoRes = R.drawable.logo_nagad),
@@ -122,13 +126,28 @@ fun AddMoneyScreen(
             PaymentMethodSpec("Upay", "Upay", "Recommended", "Gateway · +2%", UpayYellow, UpayBlue)
         )
     }
+    val enabledMap = remember(bkashEnabled, nagadEnabled, rocketEnabled, upayEnabled) {
+        mapOf(
+            "bKash" to bkashEnabled,
+            "Nagad" to nagadEnabled,
+            "Rocket" to rocketEnabled,
+            "Upay" to upayEnabled
+        )
+    }
+    val methods = remember(enabledMap) {
+        allMethods.filter { enabledMap[it.id] == true }
+    }
+    var selectedMethod by remember(methods) {
+        mutableStateOf(methods.firstOrNull()?.id ?: "bKash")
+    }
 
     val parsedAmount = amountInput.toIntOrNull() ?: 0
-    val selectedSpec = methods.firstOrNull { it.id == selectedMethod } ?: methods.first()
+    val selectedSpec = allMethods.firstOrNull { it.id == selectedMethod } ?: allMethods.first()
     val activeSendNumber = when (selectedMethod) {
         "bKash" -> bkashNumber.ifBlank { sendMoneyNumber }
         "Nagad" -> nagadNumber.ifBlank { sendMoneyNumber }
         "Rocket" -> rocketNumber.ifBlank { sendMoneyNumber }
+        "Upay" -> upayNumber.ifBlank { sendMoneyNumber }
         else -> sendMoneyNumber
     }
 
@@ -375,84 +394,121 @@ fun AddMoneyScreen(
                             }
                         }
                     }
-                    // 2x2 Payment Method Grid
+                    // 2x2 Payment Method Grid (showing ON/OFF status from Admin)
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            methods.chunked(2).forEach { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    pair.forEach { method ->
-                                        val isSelected = selectedMethod == method.id
-                                        Surface(
-                                            onClick = {
-                                                selectedMethod = method.id
-                                                step = 3
-                                            },
-                                            color = CardWhite,
-                                            shape = RoundedCornerShape(16.dp),
-                                            border = BorderStroke(
-                                                if (isSelected) 2.dp else 1.dp,
-                                                if (isSelected) SunsetOrange else LightBorder
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(118.dp)
-                                                .testTag("method_card_${method.id.lowercase()}")
-                                        ) {
-                                            Column(
+                        if (methods.isEmpty()) {
+                            Surface(
+                                color = Color(0xFFFFF3E0),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, SunsetOrange.copy(alpha = 0.4f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "এই মুহূর্তে সব পেমেন্ট মাধ্যম সাময়িকভাবে বন্ধ আছে। অনুগ্রহ করে পরে আবার চেষ্টা করুন।",
+                                    color = LightTextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                allMethods.chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        pair.forEach { method ->
+                                            val isEnabled = enabledMap[method.id] == true
+                                            val isSelected = selectedMethod == method.id && isEnabled
+                                            Surface(
+                                                onClick = {
+                                                    if (isEnabled) {
+                                                        selectedMethod = method.id
+                                                        step = 3
+                                                    } else {
+                                                        onCopyMessage("${method.title} পেমেন্ট বর্তমানে বন্ধ আছে।")
+                                                    }
+                                                },
+                                                enabled = isEnabled,
+                                                color = if (isEnabled) CardWhite else Color(0xFFF1F5F9),
+                                                shape = RoundedCornerShape(16.dp),
+                                                border = BorderStroke(
+                                                    if (isSelected) 2.dp else 1.dp,
+                                                    if (isSelected) SunsetOrange else LightBorder
+                                                ),
                                                 modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(12.dp),
-                                                verticalArrangement = Arrangement.SpaceBetween,
-                                                horizontalAlignment = Alignment.CenterHorizontally
+                                                    .weight(1f)
+                                                    .height(118.dp)
+                                                    .testTag("method_card_${method.id.lowercase()}")
                                             ) {
-                                                if (method.tag != null) {
-                                                    Surface(
-                                                        color = Color(0xFFE8F5E9),
-                                                        shape = RoundedCornerShape(8.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = method.tag,
-                                                            color = EmeraldAction,
-                                                            fontSize = 10.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                                        )
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(12.dp),
+                                                    verticalArrangement = Arrangement.SpaceBetween,
+                                                    horizontalAlignment = Alignment.CenterHorizontally
+                                                ) {
+                                                    if (!isEnabled) {
+                                                        Surface(
+                                                            color = Color(0xFFFEE2E2),
+                                                            shape = RoundedCornerShape(8.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = "Unavailable",
+                                                                color = Color(0xFFDC2626),
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    } else if (method.tag != null) {
+                                                        Surface(
+                                                            color = Color(0xFFE8F5E9),
+                                                            shape = RoundedCornerShape(8.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = method.tag,
+                                                                color = EmeraldAction,
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    } else {
+                                                        Spacer(Modifier.height(16.dp))
                                                     }
-                                                } else {
-                                                    Spacer(Modifier.height(16.dp))
-                                                }
-                                                if (method.logoRes != null) {
-                                                    Image(
-                                                        painter = painterResource(method.logoRes),
-                                                        contentDescription = method.title,
-                                                        contentScale = ContentScale.Fit,
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .height(44.dp)
-                                                            .padding(horizontal = 6.dp)
+                                                    if (method.logoRes != null) {
+                                                        Image(
+                                                            painter = painterResource(method.logoRes),
+                                                            contentDescription = method.title,
+                                                            contentScale = ContentScale.Fit,
+                                                            alpha = if (isEnabled) 1f else 0.4f,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(44.dp)
+                                                                .padding(horizontal = 6.dp)
+                                                        )
+                                                    } else {
+                                                        Surface(
+                                                            color = if (isEnabled) method.brandColor else Color(0xFFCBD5E1),
+                                                            shape = RoundedCornerShape(10.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = method.title,
+                                                                color = if (isEnabled) method.textColor else Color(0xFF475569),
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 15.sp,
+                                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = if (isEnabled) method.subtitle else "Temporarily OFF",
+                                                        color = if (isEnabled) LightTextSecondary else Color(0xFF94A3B8),
+                                                        fontSize = 11.sp
                                                     )
-                                                } else {
-                                                    Surface(
-                                                        color = method.brandColor,
-                                                        shape = RoundedCornerShape(10.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = method.title,
-                                                            color = method.textColor,
-                                                            fontWeight = FontWeight.Bold,
-                                                            fontSize = 15.sp,
-                                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                                                        )
-                                                    }
                                                 }
-                                                Text(
-                                                    text = method.subtitle,
-                                                    color = LightTextSecondary,
-                                                    fontSize = 11.sp
-                                                )
                                             }
                                         }
                                     }

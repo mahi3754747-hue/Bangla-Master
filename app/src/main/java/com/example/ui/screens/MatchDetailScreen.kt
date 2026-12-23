@@ -21,19 +21,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -237,6 +242,18 @@ fun MatchDetailScreen(
             }
         }
 
+        val slotMap = remember(roster) { roster.associateBy { it.slotNumber.toInt() } }
+        val displaySlots = remember(tournament.totalSlots) {
+            (1..tournament.totalSlots.coerceIn(2, 100)).toList()
+        }
+        val isDarkUi = MaterialTheme.colorScheme.background.red < 0.3f
+        val purpleAccent = Color(0xFF7C3AED)
+        val orangeTop = Color(0xFFEA580C)
+        val creamBg = if (isDarkUi) Color(0xFF451A03).copy(alpha = 0.55f) else Color(0xFFFFF3E0)
+        val emptyBadgeBg = if (isDarkUi) Color(0xFF1F2937) else Color(0xFFF1F5F9)
+        val rowSurface = if (isDarkUi) SurfaceCard else Color.White
+        val rowBorder = if (isDarkUi) BorderSubtle else Color(0xFFE5E7EB)
+
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -424,80 +441,130 @@ fun MatchDetailScreen(
                     }
                 }
                 3 -> {
-                    if (roster.isEmpty()) {
-                        item {
-                            Surface(
-                                color = SurfaceCard,
-                                shape = RoundedCornerShape(14.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    "এখনো কোনো প্লেয়ার জয়েন করেননি। প্রথম স্লটটি আপনি নিন!",
-                                    color = TextSecondary,
-                                    modifier = Modifier.padding(18.dp)
-                                )
-                            }
+                    items(displaySlots, key = { "slot_row_$it" }) { slotNo ->
+                        val occupant = slotMap[slotNo]
+                        val isMe = occupant != null && occupant.userId == profile?.userId
+                        val isTopAccent = occupant != null && !isMe && slotNo <= 5
+                        val leftBg = when {
+                            isMe -> purpleAccent
+                            isTopAccent -> creamBg
+                            else -> emptyBadgeBg
                         }
-                    } else {
-                        items(roster.withIndex().toList(), key = { (_, r) -> "${r.userId}_${r.slotNumber}" }) { (index, r) ->
-                            Surface(
-                                color = SurfaceCard,
-                                shape = RoundedCornerShape(14.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
+                        val leftText = when {
+                            isMe -> Color.White
+                            isTopAccent -> orangeTop
+                            else -> if (isDarkUi) Color(0xFF94A3B8) else Color(0xFF475569)
+                        }
+                        Surface(
+                            color = rowSurface,
+                            shape = RoundedCornerShape(999.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                width = if (isMe) 1.8.dp else 1.dp,
+                                color = if (isMe) purpleAccent else rowBorder
+                            ),
+                            shadowElevation = if (isMe) 3.dp else 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    if (occupant != null) {
                                         onPlayerClick(
                                             PublicLeaderboardDoc(
-                                                userId = r.userId,
-                                                displayName = r.ign,
-                                                ign = r.ign,
-                                                username = r.payerUsername,
-                                                badges = r.userBadges,
-                                                equippedTitle = r.equippedTitle,
-                                                totalKills = r.killsAwarded,
-                                                totalEarnings = r.prizeAwarded
+                                                userId = occupant.userId,
+                                                displayName = occupant.ign,
+                                                ign = occupant.ign,
+                                                username = occupant.payerUsername,
+                                                badges = occupant.userBadges,
+                                                equippedTitle = occupant.equippedTitle,
+                                                totalKills = occupant.killsAwarded,
+                                                totalEarnings = occupant.prizeAwarded
                                             )
                                         )
+                                    } else if (!isJoined) {
+                                        showJoinDialog = true
                                     }
+                                }
+                                .testTag("slot_list_row_$slotNo")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .width(50.dp)
+                                        .fillMaxSize()
+                                        .background(leftBg),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "${index + 1}.",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = TextMuted
+                                        text = "$slotNo",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 15.sp,
+                                        color = leftText
                                     )
-                                    Surface(
-                                        color = EsportsEmerald.copy(alpha = 0.16f),
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                // Avatar circle
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                isMe -> purpleAccent.copy(alpha = 0.14f)
+                                                occupant != null -> Color(0xFFE2E8F0)
+                                                else -> emptyBadgeBg
+                                            }
+                                        )
+                                        .border(
+                                            width = if (isMe) 1.5.dp else 0.dp,
+                                            color = if (isMe) purpleAccent else Color.Transparent,
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = occupant?.ign?.trim()?.firstOrNull()?.uppercase() ?: "-",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 13.sp,
+                                        color = when {
+                                            isMe -> purpleAccent
+                                            occupant != null -> Color(0xFF0F172A)
+                                            else -> Color(0xFF94A3B8)
+                                        }
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    if (occupant != null) {
                                         Text(
-                                            text = "Slot #${r.slotNumber}",
-                                            color = EsportsEmerald,
+                                            text = occupant.ign.uppercase(),
                                             fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            fontSize = 14.sp,
+                                            color = if (isMe) purpleAccent else if (isDarkUi) TextPrimary else Color(0xFF0F172A),
+                                            maxLines = 1
                                         )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        PlayerIdentityLine(
-                                            name = r.ign,
-                                            badges = r.userBadges,
-                                            equippedTitle = r.equippedTitle,
-                                            textColor = TextPrimary
-                                        )
+                                    } else {
                                         Text(
-                                            text = "${r.teamMode} • FF UID: ${r.ffUid}" +
-                                                if (r.teammatesSummary.isNotBlank()) " • +${r.teammatesSummary}" else "",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary
+                                            text = "-------",
+                                            color = if (isDarkUi) Color(0xFF64748B) else Color(0xFFCBD5E1),
+                                            fontSize = 14.sp,
+                                            letterSpacing = 1.5.sp
                                         )
                                     }
+                                }
+                                if (isMe) {
+                                    Icon(
+                                        Icons.Filled.Edit,
+                                        contentDescription = "Your slot",
+                                        tint = purpleAccent,
+                                        modifier = Modifier.padding(end = 16.dp).size(18.dp)
+                                    )
+                                } else {
+                                    Spacer(Modifier.width(14.dp))
                                 }
                             }
                         }
@@ -654,6 +721,7 @@ fun MatchDetailScreen(
     if (showJoinDialog) {
         JoinTournamentDialog(
             tournament = tournament,
+            roster = roster,
             defaultIgn = profile?.ign.orEmpty(),
             defaultUid = profile?.ffUid.orEmpty(),
             walletBalance = profile?.walletBalance ?: 0L,
@@ -726,6 +794,7 @@ private fun CredentialCopyRow(
 @Composable
 private fun JoinTournamentDialog(
     tournament: Tournament,
+    roster: List<MatchRegistration> = emptyList(),
     defaultIgn: String,
     defaultUid: String,
     walletBalance: Long,
@@ -742,6 +811,7 @@ private fun JoinTournamentDialog(
             else -> listOf("SOLO")
         }
     }
+    var step by remember { mutableIntStateOf(1) } // 1 = Select Slot, 2 = Player Info, 3 = Confirm & Pay
     var selectedMode by remember(allowedModes) { mutableStateOf(allowedModes.first()) }
     var selectedTicketId by remember(usableTickets) { mutableStateOf(usableTickets.firstOrNull()?.id) }
     val playerCount = when (selectedMode) {
@@ -753,6 +823,12 @@ private fun JoinTournamentDialog(
     val totalFee = if (!selectedTicketId.isNullOrBlank()) 0L else tournament.entryFee.toLong() * playerCount.toLong()
     val canAfford = walletBalance >= totalFee
 
+    val takenMap = remember(roster) { roster.associateBy { it.slotNumber.toInt() } }
+    val totalSlots = remember(tournament.totalSlots) { tournament.totalSlots.coerceIn(2, 100) }
+    val firstOpenSlot = remember(takenMap, totalSlots) {
+        (1..totalSlots).firstOrNull { it !in takenMap } ?: 1
+    }
+    var selectedSlot by remember(firstOpenSlot) { mutableIntStateOf(firstOpenSlot) }
     var ign by remember { mutableStateOf(defaultIgn) }
     var ffUid by remember { mutableStateOf(defaultUid) }
     var p2Ign by remember { mutableStateOf("") }
@@ -761,245 +837,431 @@ private fun JoinTournamentDialog(
     var p3Uid by remember { mutableStateOf("") }
     var p4Ign by remember { mutableStateOf("") }
     var p4Uid by remember { mutableStateOf("") }
-    var selectedSlot by remember { mutableIntStateOf(((tournament.filledSlots + 1).coerceAtMost(tournament.totalSlots)).coerceAtLeast(1)) }
     var validationError by remember { mutableStateOf<String?>(null) }
-    val slotOptions = (1..tournament.totalSlots).take(16)
 
-    AlertDialog(
+    val purple = Color(0xFF7C3AED)
+    val bgLavender = Color(0xFFF5F3FF)
+    val cardWhite = Color.White
+    val charcoal = Color(0xFF18181B)
+    val takenGrey = Color(0xFFE9E7F0)
+    val textDark = Color(0xFF0F172A)
+    val textSub = Color(0xFF64748B)
+
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        title = {
-            Text("Join ${tournament.title}", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(bgLavender)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            // Top bar with Back arrow + 3-Step Connected Stepper matching Screenshot 5
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Match Format: ${tournament.matchType.uppercase()} • 1 জন ফি: ${if (tournament.entryFee == 0) "FREE" else formatBdt(tournament.entryFee.toLong())}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = EsportsGold
-                )
-
-                Text("রেজিস্ট্রেশন টাইপ নির্বাচন করুন:", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    allowedModes.forEach { mode ->
-                        val count = when (mode) { "DUO" -> 2; "SQUAD" -> 4; else -> 1 }
-                        FilterChip(
-                            selected = selectedMode == mode,
-                            onClick = { selectedMode = mode; validationError = null },
-                            label = { Text("$mode ($count)", fontWeight = FontWeight.Bold) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = EsportsEmerald,
-                                selectedLabelColor = EsportsEmeraldDark
-                            ),
-                            modifier = Modifier.weight(1f).testTag("join_mode_${mode.lowercase()}")
-                        )
-                    }
-                }
-
-                if (usableTickets.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = EsportsGold.copy(alpha = 0.16f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "🎟️ ফ্রি ম্যাচ টিকেট পাওয়া গেছে! এই ম্যাচের এন্ট্রি ফি ৳0!",
-                            color = EsportsGold,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        FilterChip(
-                            selected = selectedTicketId == null,
-                            onClick = { selectedTicketId = null },
-                            label = { Text("টাকা দিয়ে") }
-                        )
-                        val firstTicket = usableTickets.first()
-                        FilterChip(
-                            selected = selectedTicketId == firstTicket.id,
-                            onClick = { selectedTicketId = firstTicket.id },
-                            leadingIcon = { Icon(Icons.Filled.ConfirmationNumber, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("Free Ticket (৳0)") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = EsportsGold,
-                                selectedLabelColor = Color(0xFF1F1300)
-                            ),
-                            modifier = Modifier.testTag("join_apply_free_ticket_chip")
-                        )
-                    }
-                }
-
-                // Fee Summary Pill
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (canAfford) EsportsEmerald.copy(alpha = 0.14f) else EsportsCrimson.copy(alpha = 0.14f),
-                    modifier = Modifier.fillMaxWidth()
+                IconButton(
+                    onClick = { if (step > 1) step-- else onDismiss() },
+                    modifier = Modifier.testTag("slot_picker_back_btn")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            if (!selectedTicketId.isNullOrBlank()) "FREE ENTRY TICKET APPLIED (৳0)" else "মোট এন্ট্রি ফি ($playerCount জন)",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = if (!selectedTicketId.isNullOrBlank()) FontWeight.ExtraBold else FontWeight.Normal,
-                            color = if (!selectedTicketId.isNullOrBlank()) EsportsGold else TextPrimary
-                        )
-                        Text(
-                            if (totalFee == 0L) "৳0 FREE" else formatBdt(totalFee),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (canAfford) EsportsEmerald else EsportsCrimson,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = textDark)
                 }
-
-                Text("Player 1 (Captain / আপনি)", style = MaterialTheme.typography.labelMedium, color = EsportsEmerald)
-                OutlinedTextField(
-                    value = ign,
-                    onValueChange = { ign = it; validationError = null },
-                    label = { Text("In-Game Name (IGN)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("join_ign_input")
-                )
-                OutlinedTextField(
-                    value = ffUid,
-                    onValueChange = { ffUid = it.filter { ch -> ch.isDigit() }; validationError = null },
-                    label = { Text("Free Fire UID") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("join_uid_input")
-                )
-
-                if (requiredTeammates >= 1) {
-                    Text("Player 2 (Partner)", style = MaterialTheme.typography.labelMedium, color = EsportsGold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(
-                            value = p2Ign,
-                            onValueChange = { p2Ign = it; validationError = null },
-                            label = { Text("IGN 2") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = p2Uid,
-                            onValueChange = { p2Uid = it.filter { ch -> ch.isDigit() }; validationError = null },
-                            label = { Text("UID 2") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                if (requiredTeammates >= 3) {
-                    Text("Player 3 (Teammate)", style = MaterialTheme.typography.labelMedium, color = EsportsGold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(
-                            value = p3Ign,
-                            onValueChange = { p3Ign = it; validationError = null },
-                            label = { Text("IGN 3") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = p3Uid,
-                            onValueChange = { p3Uid = it.filter { ch -> ch.isDigit() }; validationError = null },
-                            label = { Text("UID 3") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Text("Player 4 (Teammate)", style = MaterialTheme.typography.labelMedium, color = EsportsGold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(
-                            value = p4Ign,
-                            onValueChange = { p4Ign = it; validationError = null },
-                            label = { Text("IGN 4") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = p4Uid,
-                            onValueChange = { p4Uid = it.filter { ch -> ch.isDigit() }; validationError = null },
-                            label = { Text("UID 4") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                Text("Select Slot", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(slotOptions) { slot ->
-                        FilterChip(
-                            selected = selectedSlot == slot,
-                            onClick = { selectedSlot = slot },
-                            label = { Text("#$slot") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = EsportsEmerald,
-                                selectedLabelColor = EsportsEmeraldDark
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    listOf(1, 2, 3).forEachIndexed { idx, s ->
+                        val active = step >= s
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(if (active) purple else Color(0xFFE2E8F0)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "$s",
+                                color = if (active) Color.White else textSub,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp
                             )
-                        )
+                        }
+                        if (idx < 2) {
+                            Box(
+                                modifier = Modifier
+                                    .width(42.dp)
+                                    .height(3.dp)
+                                    .background(if (step > s) purple else Color(0xFFCBD5E1))
+                            )
+                        }
                     }
                 }
-                if (validationError != null) {
-                    Text(validationError ?: "", color = EsportsCrimson, style = MaterialTheme.typography.bodySmall)
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = textSub)
                 }
             }
-        },
-        confirmButton = {
-            if (!canAfford) {
-                Button(
-                    onClick = onGoToWallet,
-                    colors = ButtonDefaults.buttonColors(containerColor = EsportsGold, contentColor = Color(0xFF1F1300))
-                ) {
-                    Text("ADD MONEY (৳${totalFee - walletBalance})")
-                }
-            } else {
-                Button(
-                    onClick = {
-                        val mates = buildList {
-                            if (requiredTeammates >= 1) add(p2Ign.trim() to p2Uid.trim())
-                            if (requiredTeammates >= 3) {
-                                add(p3Ign.trim() to p3Uid.trim())
-                                add(p4Ign.trim() to p4Uid.trim())
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                when (step) {
+                    1 -> {
+                        Text(
+                            text = "Select Your Slot",
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = textDark
+                        )
+                        Text(
+                            text = "Pick a slot to secure your position",
+                            fontSize = 13.sp,
+                            color = textSub
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        val slotPairs = remember(totalSlots) { (1..totalSlots).toList().chunked(2) }
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(bottom = 16.dp)
+                        ) {
+                            items(slotPairs) { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    pair.forEach { slotNo ->
+                                        val occupant = takenMap[slotNo]
+                                        val isTaken = occupant != null
+                                        val isSelected = selectedSlot == slotNo && !isTaken
+                                        Surface(
+                                            onClick = { if (!isTaken) selectedSlot = slotNo },
+                                            enabled = !isTaken,
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = if (isTaken) takenGrey else cardWhite,
+                                            border = androidx.compose.foundation.BorderStroke(
+                                                width = if (isSelected) 2.2.dp else 1.dp,
+                                                color = when {
+                                                    isSelected -> purple
+                                                    isTaken -> Color(0xFFD8D5E2)
+                                                    else -> Color(0xFFE5E7EB)
+                                                }
+                                            ),
+                                            shadowElevation = if (isSelected) 4.dp else 0.dp,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(66.dp)
+                                                .testTag("slot_grid_card_$slotNo")
+                                        ) {
+                                            Box(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                                if (isTaken) {
+                                                    Text(
+                                                        text = occupant?.ign?.uppercase().orEmpty(),
+                                                        color = Color(0xFF475569),
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.sp,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.align(Alignment.CenterStart).padding(end = 22.dp)
+                                                    )
+                                                    Text(
+                                                        text = "$slotNo",
+                                                        color = Color(0xFF94A3B8),
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 11.sp,
+                                                        modifier = Modifier.align(Alignment.TopEnd)
+                                                    )
+                                                } else {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = if (isSelected) purple else charcoal,
+                                                        modifier = Modifier.align(Alignment.Center)
+                                                    ) {
+                                                        Text(
+                                                            text = "$slotNo",
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            fontSize = 15.sp,
+                                                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                                                        )
+                                                    }
+                                                    if (isSelected) {
+                                                        Text(
+                                                            text = "✓",
+                                                            color = purple,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            fontSize = 12.sp,
+                                                            modifier = Modifier.align(Alignment.TopEnd)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
-                        when {
-                            ign.trim().length < 2 -> validationError = "Player 1-এর IGN লিখুন (কমপক্ষে ২ অক্ষর)"
-                            ffUid.trim().length < 5 -> validationError = "Player 1-এর সঠিক Free Fire UID দিন"
-                            mates.any { it.first.length < 2 || it.second.length < 5 } ->
-                                validationError = if (requiredTeammates == 1) {
-                                    "Duo-এর জন্য পার্টনারের IGN ও সঠিক FF UID দিন।"
-                                } else {
-                                    "Squad-এর জন্য বাকি ৩ জন প্লেয়ারের IGN ও সঠিক FF UID দিন।"
+                    }
+
+                    2 -> {
+                        Text(
+                            text = "Player Details",
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = textDark
+                        )
+                        Text(
+                            text = "Slot #$selectedSlot selected • ${tournament.title}",
+                            fontSize = 13.sp,
+                            color = purple,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                allowedModes.forEach { mode ->
+                                    val count = when (mode) { "DUO" -> 2; "SQUAD" -> 4; else -> 1 }
+                                    FilterChip(
+                                        selected = selectedMode == mode,
+                                        onClick = { selectedMode = mode; validationError = null },
+                                        label = { Text("$mode ($count)", fontWeight = FontWeight.Bold) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = purple,
+                                            selectedLabelColor = Color.White
+                                        ),
+                                        modifier = Modifier.weight(1f).testTag("join_mode_${mode.lowercase()}")
+                                    )
                                 }
-                            else -> onConfirm(ign.trim(), ffUid.trim(), selectedSlot, selectedMode, mates, selectedTicketId)
+                            }
+                            if (usableTickets.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = EsportsGold.copy(alpha = 0.16f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "🎟️ ফ্রি ম্যাচ টিকেট পাওয়া গেছে! এই ম্যাচের এন্ট্রি ফি ৳0!",
+                                        color = Color(0xFF92400E),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    FilterChip(
+                                        selected = selectedTicketId == null,
+                                        onClick = { selectedTicketId = null },
+                                        label = { Text("টাকা দিয়ে") }
+                                    )
+                                    val firstTicket = usableTickets.first()
+                                    FilterChip(
+                                        selected = selectedTicketId == firstTicket.id,
+                                        onClick = { selectedTicketId = firstTicket.id },
+                                        leadingIcon = { Icon(Icons.Filled.ConfirmationNumber, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        label = { Text("Free Ticket (৳0)") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = EsportsGold,
+                                            selectedLabelColor = Color(0xFF1F1300)
+                                        ),
+                                        modifier = Modifier.testTag("join_apply_free_ticket_chip")
+                                    )
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = ign,
+                                onValueChange = { ign = it; validationError = null },
+                                label = { Text("Player 1 In-Game Name (IGN)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("join_ign_input")
+                            )
+                            OutlinedTextField(
+                                value = ffUid,
+                                onValueChange = { ffUid = it.filter { ch -> ch.isDigit() }; validationError = null },
+                                label = { Text("Player 1 Free Fire UID") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("join_uid_input")
+                            )
+                            if (requiredTeammates >= 1) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(value = p2Ign, onValueChange = { p2Ign = it; validationError = null }, label = { Text("IGN 2") }, singleLine = true, modifier = Modifier.weight(1f))
+                                    OutlinedTextField(value = p2Uid, onValueChange = { p2Uid = it.filter { ch -> ch.isDigit() }; validationError = null }, label = { Text("UID 2") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                                }
+                            }
+                            if (requiredTeammates >= 3) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(value = p3Ign, onValueChange = { p3Ign = it; validationError = null }, label = { Text("IGN 3") }, singleLine = true, modifier = Modifier.weight(1f))
+                                    OutlinedTextField(value = p3Uid, onValueChange = { p3Uid = it.filter { ch -> ch.isDigit() }; validationError = null }, label = { Text("UID 3") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(value = p4Ign, onValueChange = { p4Ign = it; validationError = null }, label = { Text("IGN 4") }, singleLine = true, modifier = Modifier.weight(1f))
+                                    OutlinedTextField(value = p4Uid, onValueChange = { p4Uid = it.filter { ch -> ch.isDigit() }; validationError = null }, label = { Text("UID 4") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                                }
+                            }
+                            if (validationError != null) {
+                                Text(validationError.orEmpty(), color = EsportsCrimson, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = EsportsEmerald, contentColor = EsportsEmeraldDark),
-                    modifier = Modifier.testTag("confirm_join_button")
-                ) {
-                    Text(
-                        if (totalFee == 0L) "FREE JOIN NOW" else "PAY ৳$totalFee & JOIN",
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    }
+
+                    else -> {
+                        Text(
+                            text = "Confirm & Pay",
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = textDark
+                        )
+                        Text(
+                            text = "Review your slot and entry fee",
+                            fontSize = 13.sp,
+                            color = textSub
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = cardWhite,
+                            border = androidx.compose.foundation.BorderStroke(1.2.dp, purple.copy(alpha = 0.3f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Match", color = textSub)
+                                    Text(tournament.title, color = textDark, fontWeight = FontWeight.Bold)
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Selected Slot", color = textSub)
+                                    Text("Slot #$selectedSlot", color = purple, fontWeight = FontWeight.ExtraBold)
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Mode", color = textSub)
+                                    Text("$selectedMode ($playerCount player)", color = textDark, fontWeight = FontWeight.Bold)
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Player 1", color = textSub)
+                                    Text("${ign.trim()} • ${ffUid.trim()}", color = textDark, fontWeight = FontWeight.Bold)
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Wallet Balance", color = textSub)
+                                    Text(formatBdt(walletBalance), color = textDark, fontWeight = FontWeight.Bold)
+                                }
+                                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE5E7EB)))
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Total Entry Fee", color = textDark, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                                    Text(
+                                        if (totalFee == 0L) "৳0 FREE" else formatBdt(totalFee),
+                                        color = if (canAfford) Color(0xFF16A34A) else EsportsCrimson,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 18.sp
+                                    )
+                                }
+                            }
+                        }
+                        if (!canAfford) {
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "ওয়ালেটে পর্যাপ্ত ব্যালেন্স নেই! আরও ৳${totalFee - walletBalance} অ্যাড করুন।",
+                                color = EsportsCrimson,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = TextSecondary)
+
+            // Sticky bottom purple CTA pill button matching Screenshot 5
+            Surface(color = cardWhite, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    when (step) {
+                        1 -> Button(
+                            onClick = { step = 2 },
+                            enabled = selectedSlot !in takenMap,
+                            colors = ButtonDefaults.buttonColors(containerColor = purple, contentColor = Color.White),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("slot_picker_next_btn")
+                        ) {
+                            Text("Next  •  Slot #$selectedSlot", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        }
+                        2 -> Button(
+                            onClick = {
+                                val mates = buildList {
+                                    if (requiredTeammates >= 1) add(p2Ign.trim() to p2Uid.trim())
+                                    if (requiredTeammates >= 3) {
+                                        add(p3Ign.trim() to p3Uid.trim())
+                                        add(p4Ign.trim() to p4Uid.trim())
+                                    }
+                                }
+                                when {
+                                    ign.trim().length < 2 -> validationError = "Player 1-এর IGN লিখুন (কমপক্ষে ২ অক্ষর)"
+                                    ffUid.trim().length < 5 -> validationError = "Player 1-এর সঠিক Free Fire UID দিন"
+                                    mates.any { it.first.length < 2 || it.second.length < 5 } ->
+                                        validationError = if (requiredTeammates == 1) {
+                                            "Duo-এর জন্য পার্টনারের IGN ও সঠিক FF UID দিন।"
+                                        } else {
+                                            "Squad-এর জন্য বাকি ৩ জন প্লেয়ারের IGN ও সঠিক FF UID দিন।"
+                                        }
+                                    else -> {
+                                        validationError = null
+                                        step = 3
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = purple, contentColor = Color.White),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("slot_picker_next_step2_btn")
+                        ) {
+                            Text("Next", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        }
+                        else -> if (!canAfford) {
+                            Button(
+                                onClick = onGoToWallet,
+                                colors = ButtonDefaults.buttonColors(containerColor = EsportsGold, contentColor = Color(0xFF1F1300)),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.fillMaxWidth().height(52.dp)
+                            ) {
+                                Text("Add Money (৳${totalFee - walletBalance})", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    val mates = buildList {
+                                        if (requiredTeammates >= 1) add(p2Ign.trim() to p2Uid.trim())
+                                        if (requiredTeammates >= 3) {
+                                            add(p3Ign.trim() to p3Uid.trim())
+                                            add(p4Ign.trim() to p4Uid.trim())
+                                        }
+                                    }
+                                    onConfirm(ign.trim(), ffUid.trim(), selectedSlot, selectedMode, mates, selectedTicketId)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = purple, contentColor = Color.White),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("confirm_join_button")
+                            ) {
+                                Text(
+                                    if (totalFee == 0L) "Confirm Free Join" else "Confirm & Pay ৳$totalFee",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
-    )
+    }
 }

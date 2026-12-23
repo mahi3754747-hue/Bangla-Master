@@ -23,12 +23,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -43,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -646,18 +650,115 @@ private fun UpdateAccountStatusDialog(
 @Composable
 fun AdminTopUpOrdersTab(
     orders: List<TopUpOrder>,
+    packages: List<com.example.data.TopUpPackageDoc> = emptyList(),
     onDeliver: (TopUpOrder) -> Unit,
     onReject: (TopUpOrder) -> Unit,
+    onSavePackage: (com.example.data.TopUpPackageDoc) -> Unit = {},
+    onDeletePackage: (String) -> Unit = {},
     onCopyMessage: (String) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     val openCount = remember(orders) { orders.count { it.status in setOf("PENDING", "PROCESSING") } }
+    var editingPkg by remember { mutableStateOf<com.example.data.TopUpPackageDoc?>(null) }
+    var showPkgDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // --- Manage Diamond Top-Up Packages (Admin CRUD) ---
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Diamond Top-Up Packages (${packages.size})", fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                            Text(
+                                "নতুন ডায়মন্ড অ্যামাউন্ট ও প্রাইস যোগ/এডিট করুন (খালি থাকলে ডিফল্ট প্যাকেজ দেখাবে)",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                editingPkg = com.example.data.TopUpPackageDoc(active = true, sortOrder = packages.size)
+                                showPkgDialog = true
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.height(48.dp).testTag("admin_add_topup_pkg_btn")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (packages.isEmpty()) {
+                        Text(
+                            "কাস্টম প্যাকেজ যোগ করা হয়নি। '+ Add' চেপে ডায়মন্ড ও দাম সেট করুন।",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        packages.forEach { pkg ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.background, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Diamond, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "${pkg.diamonds} • ${formatBdt(pkg.priceBdt)}",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        buildString {
+                                            append(pkg.bonusLabel.ifBlank { "Direct UID" })
+                                            if (pkg.badge.isNotBlank()) append(" • ${pkg.badge}")
+                                            if (!pkg.active) append(" • HIDDEN")
+                                        },
+                                        fontSize = 11.sp,
+                                        color = if (pkg.active) MaterialTheme.colorScheme.onSurfaceVariant else BrandRed
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { editingPkg = pkg; showPkgDialog = true },
+                                    modifier = Modifier.testTag("admin_edit_pkg_${pkg.id}")
+                                ) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit package", tint = BrandBlue)
+                                }
+                                IconButton(
+                                    onClick = { onDeletePackage(pkg.id) },
+                                    modifier = Modifier.testTag("admin_delete_pkg_${pkg.id}")
+                                ) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete package", tint = BrandRed)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -791,5 +892,95 @@ fun AdminTopUpOrdersTab(
                 }
             }
         }
+    }
+
+    if (showPkgDialog) {
+        val base = editingPkg ?: com.example.data.TopUpPackageDoc(active = true)
+        var diamondsText by remember(base) { mutableStateOf(base.diamonds) }
+        var nameText by remember(base) { mutableStateOf(base.name) }
+        var priceText by remember(base) { mutableStateOf(if (base.priceBdt > 0L) base.priceBdt.toString() else "") }
+        var bonusText by remember(base) { mutableStateOf(base.bonusLabel) }
+        var badgeText by remember(base) { mutableStateOf(base.badge) }
+        var activeFlag by remember(base) { mutableStateOf(base.active) }
+
+        AlertDialog(
+            onDismissRequest = { showPkgDialog = false },
+            title = { Text(if (base.id.isBlank()) "নতুন টপ-আপ প্যাকেজ" else "প্যাকেজ এডিট", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = diamondsText,
+                        onValueChange = { diamondsText = it },
+                        label = { Text("Diamond Amount (e.g. 115 Diamonds)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_pkg_diamonds_input")
+                    )
+                    OutlinedTextField(
+                        value = priceText,
+                        onValueChange = { priceText = it.filter(Char::isDigit) },
+                        label = { Text("Diamond Price (৳)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_pkg_price_input")
+                    )
+                    OutlinedTextField(
+                        value = nameText,
+                        onValueChange = { nameText = it },
+                        label = { Text("Display Title (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = bonusText,
+                        onValueChange = { bonusText = it },
+                        label = { Text("Subtitle / Bonus (e.g. +10 Bonus)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = badgeText,
+                        onValueChange = { badgeText = it },
+                        label = { Text("Tag Badge (e.g. HOT, BEST)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Visible to Players (ON/OFF)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Switch(checked = activeFlag, onCheckedChange = { activeFlag = it })
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val price = priceText.toLongOrNull() ?: 0L
+                        if (diamondsText.isNotBlank() && price > 0L) {
+                            onSavePackage(
+                                base.copy(
+                                    diamonds = diamondsText.trim(),
+                                    name = nameText.trim().ifBlank { diamondsText.trim() },
+                                    priceBdt = price,
+                                    bonusLabel = bonusText.trim().ifBlank { "Direct UID" },
+                                    badge = badgeText.trim(),
+                                    active = activeFlag
+                                )
+                            )
+                            showPkgDialog = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                    modifier = Modifier.testTag("admin_pkg_save_btn")
+                ) {
+                    Text("Save", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPkgDialog = false }) { Text("বাতিল") }
+            }
+        )
     }
 }

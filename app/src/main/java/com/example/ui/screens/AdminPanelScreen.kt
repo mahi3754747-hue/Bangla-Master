@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -126,6 +127,7 @@ fun AdminPanelScreen(
     val supportTickets by adminViewModel.supportTickets.collectAsStateWithLifecycle()
     val rulesConfig by adminViewModel.rulesConfig.collectAsStateWithLifecycle()
     val missions by adminViewModel.missions.collectAsStateWithLifecycle()
+    val topUpPackages by adminViewModel.topUpPackages.collectAsStateWithLifecycle()
 
     val nowMillis = System.currentTimeMillis()
     val liveActiveCount = remember(users, nowMillis) {
@@ -216,8 +218,11 @@ fun AdminPanelScreen(
                 )
                 AdminTab.TOPUPS -> AdminTopUpOrdersTab(
                     orders = topUps,
+                    packages = topUpPackages,
                     onDeliver = adminViewModel::deliverTopUp,
                     onReject = { order -> adminViewModel.rejectTopUp(order) },
+                    onSavePackage = adminViewModel::saveTopUpPackage,
+                    onDeletePackage = adminViewModel::deleteTopUpPackage,
                     onCopyMessage = onCopyMessage
                 )
                 AdminTab.SMS_AUTO -> AdminSmsAutoVerifyTab(
@@ -374,6 +379,13 @@ private fun AdminOverviewAndSettingsTab(
     var rocketNumber by remember(currentSettings) {
         mutableStateOf(currentSettings.rocketNumber.ifBlank { currentSettings.sendMoneyNumber })
     }
+    var upayNumber by remember(currentSettings) {
+        mutableStateOf(currentSettings.upayNumber.ifBlank { currentSettings.sendMoneyNumber })
+    }
+    var bkashEnabled by remember(currentSettings) { mutableStateOf(currentSettings.bkashEnabled) }
+    var nagadEnabled by remember(currentSettings) { mutableStateOf(currentSettings.nagadEnabled) }
+    var rocketEnabled by remember(currentSettings) { mutableStateOf(currentSettings.rocketEnabled) }
+    var upayEnabled by remember(currentSettings) { mutableStateOf(currentSettings.upayEnabled) }
     var minWithdraw by remember(currentSettings) { mutableStateOf(currentSettings.minWithdraw.toString()) }
     var winnersTicker by remember(currentSettings) { mutableStateOf(currentSettings.winnersTickerText) }
     var refBonus by remember(currentSettings) { mutableStateOf(currentSettings.referralBonus.toString()) }
@@ -420,30 +432,78 @@ private fun AdminOverviewAndSettingsTab(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = bkashNumber,
-                        onValueChange = { bkashNumber = it },
-                        label = { Text("bKash Send Money Number") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = nagadNumber,
-                        onValueChange = { nagadNumber = it },
-                        label = { Text("Nagad Send Money Number") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = rocketNumber,
-                        onValueChange = { rocketNumber = it },
-                        label = { Text("Rocket Send Money Number") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = bkashNumber,
+                            onValueChange = { bkashNumber = it },
+                            label = { Text("bKash Number") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (bkashEnabled) "ON" else "OFF", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (bkashEnabled) BrandTeal else BrandRed)
+                            Switch(checked = bkashEnabled, onCheckedChange = { bkashEnabled = it }, modifier = Modifier.testTag("admin_toggle_bkash"))
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = nagadNumber,
+                            onValueChange = { nagadNumber = it },
+                            label = { Text("Nagad Number") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (nagadEnabled) "ON" else "OFF", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (nagadEnabled) BrandTeal else BrandRed)
+                            Switch(checked = nagadEnabled, onCheckedChange = { nagadEnabled = it }, modifier = Modifier.testTag("admin_toggle_nagad"))
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = rocketNumber,
+                            onValueChange = { rocketNumber = it },
+                            label = { Text("Rocket Number") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (rocketEnabled) "ON" else "OFF", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (rocketEnabled) BrandTeal else BrandRed)
+                            Switch(checked = rocketEnabled, onCheckedChange = { rocketEnabled = it }, modifier = Modifier.testTag("admin_toggle_rocket"))
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = upayNumber,
+                            onValueChange = { upayNumber = it },
+                            label = { Text("Upay Number") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("admin_upay_number_input")
+                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (upayEnabled) "ON" else "OFF", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (upayEnabled) BrandTeal else BrandRed)
+                            Switch(checked = upayEnabled, onCheckedChange = { upayEnabled = it }, modifier = Modifier.testTag("admin_toggle_upay"))
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = minWithdraw,
@@ -519,6 +579,7 @@ private fun AdminOverviewAndSettingsTab(
                             val bkash = bkashNumber.trim()
                             val nagad = nagadNumber.trim()
                             val rocket = rocketNumber.trim()
+                            val upay = upayNumber.trim()
                             onSaveSettings(
                                 currentSettings.copy(
                                     autoDepositEnabled = autoDeposit,
@@ -528,10 +589,15 @@ private fun AdminOverviewAndSettingsTab(
                                     levelUpRewardBdt = levelUpReward.toLongOrNull() ?: 10L,
                                     matchAutoDeleteMinutes = autoDeleteMins.toLongOrNull() ?: 5L,
                                     gatewayApiUrl = gatewayUrl.trim(),
-                                    sendMoneyNumber = bkash.ifBlank { nagad }.ifBlank { rocket },
+                                    sendMoneyNumber = bkash.ifBlank { nagad }.ifBlank { rocket }.ifBlank { upay },
                                     bkashNumber = bkash,
                                     nagadNumber = nagad,
                                     rocketNumber = rocket,
+                                    upayNumber = upay,
+                                    bkashEnabled = bkashEnabled,
+                                    nagadEnabled = nagadEnabled,
+                                    rocketEnabled = rocketEnabled,
+                                    upayEnabled = upayEnabled,
                                     minWithdraw = minWithdraw.toLongOrNull() ?: 100L,
                                     referralBonus = refBonus.toLongOrNull() ?: 5L,
                                     winnersTickerText = winnersTicker.trim()
