@@ -51,6 +51,8 @@ import com.example.ui.components.AnimatedBadgeRow
 import com.example.ui.components.FreeFireLevelBadge
 import com.example.ui.components.ModeImage
 import com.example.ui.components.PlayerIdentityLine
+import com.example.ui.components.primeGlowBorder
+import com.example.ui.components.primeShimmerSweep
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandGold
 import com.example.ui.theme.BrandRed
@@ -116,6 +118,7 @@ fun PublicProfileSheet(
                     .height(132.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(Brush.linearGradient(listOf(BrandBlue, BrandViolet)))
+                    .primeShimmerSweep(durationMillis = 2900, pauseFraction = 0.38f, shimmerAlpha = 0.28f, cornerRadius = 20.dp)
             ) {
                 if (player.bannerUrl.isNotBlank()) {
                     ModeImage(
@@ -159,7 +162,7 @@ fun PublicProfileSheet(
                         .size(72.dp)
                         .clip(CircleShape)
                         .background(BrandBlue.copy(alpha = 0.25f))
-                        .border(2.5.dp, BrandGold, CircleShape),
+                        .primeGlowBorder(borderWidth = 2.6.dp, cornerRadius = 36.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (player.photoUrl.isNotBlank()) {

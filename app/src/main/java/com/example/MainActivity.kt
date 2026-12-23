@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -53,6 +54,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -328,6 +332,26 @@ private fun AuthenticatedArenaApp(
     val isAdmin by remember(viewModel, currentUserEmail) {
         viewModel.observeIsDelegatedAdmin(currentUserEmail)
     }.collectAsStateWithLifecycle(initialValue = isOwner)
+    LaunchedEffect(isAdmin, context) {
+        runCatching {
+            if (isAdmin) {
+                val shortcut = ShortcutInfoCompat.Builder(context, "bm_admin_portal")
+                    .setShortLabel("BM Admin")
+                    .setLongLabel("Bangla Master Admin App")
+                    .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))
+                    .setIntent(
+                        Intent(context, AdminPortalActivity::class.java).apply {
+                            action = Intent.ACTION_VIEW
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        }
+                    )
+                    .build()
+                ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
+            } else {
+                ShortcutManagerCompat.removeDynamicShortcuts(context, listOf("bm_admin_portal"))
+            }
+        }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     var inspectedPlayer by remember { mutableStateOf<PublicLeaderboardDoc?>(null) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -749,85 +773,15 @@ private fun AuthenticatedArenaApp(
                     onBack = viewModel::closeSubScreen
                 )
                 SubScreen.AdminPanel -> {
-                    if (isAdmin) {
-                        val adminViewModel: AdminViewModel = viewModel(
-                            key = "admin_$currentUserId",
-                            factory = viewModelFactory {
-                                initializer {
-                                    val app = checkNotNull(this[APPLICATION_KEY])
-                                    val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
-                                    AdminViewModel(AdminRepository(db), V2Repository(db))
+                    LaunchedEffect(isAdmin) {
+                        viewModel.closeSubScreen()
+                        if (isAdmin) {
+                            context.startActivity(
+                                Intent(context, AdminPortalActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                                 }
-                            }
-                        )
-                        LaunchedEffect(adminViewModel) {
-                            adminViewModel.events.collect { msg ->
-                                snackbarHostState.showSnackbar(msg)
-                            }
+                            )
                         }
-                        val groupReports by remember(socialViewModel) {
-                            socialViewModel.observeAllGroupReports()
-                        }.collectAsStateWithLifecycle(initialValue = emptyList())
-                        AdminPanelScreen(
-                            adminViewModel = adminViewModel,
-                            adminProfile = profile,
-                            isOwner = isOwner,
-                            currentSettings = appSettings,
-                            currentSpin = spinConfig,
-                            currentTutorials = tutorialsConfig,
-                            groupReports = groupReports,
-                            onUpdateGroupReport = { report, status, note ->
-                                socialViewModel.updateGroupReport(report.id, status, note)
-                            },
-                            onOpenAdminHqChat = { memberUids ->
-                                socialViewModel.openConversation(
-                                    ActiveConversation.AdminRoom(
-                                        roomId = SocialIds.ADMIN_HQ_ROOM_ID,
-                                        roomTitle = "Admin HQ Group",
-                                        participantUids = memberUids,
-                                        isHq = true
-                                    )
-                                )
-                            },
-                            onStartAdminHqCall = { memberUids, callType ->
-                                val me = profile ?: return@AdminPanelScreen
-                                launchWithCallPermissions(callType == "VIDEO") {
-                                    socialViewModel.startCall(
-                                        me = me,
-                                        callType = callType,
-                                        scope = "ADMIN",
-                                        title = "Admin HQ Call",
-                                        targetUids = memberUids
-                                    )
-                                }
-                            },
-                            onOpenAdminDm = { adminMember ->
-                                socialViewModel.openConversation(
-                                    ActiveConversation.AdminRoom(
-                                        roomId = SocialIds.adminRoomId(currentUserId, adminMember.userId),
-                                        roomTitle = adminMember.displayName,
-                                        participantUids = listOf(currentUserId, adminMember.userId),
-                                        isHq = false
-                                    )
-                                )
-                            },
-                            onStartAdminCall = { adminMember, callType ->
-                                val me = profile ?: return@AdminPanelScreen
-                                launchWithCallPermissions(callType == "VIDEO") {
-                                    socialViewModel.startCall(
-                                        me = me,
-                                        callType = callType,
-                                        scope = "ADMIN",
-                                        title = adminMember.displayName,
-                                        targetUids = listOf(adminMember.userId)
-                                    )
-                                }
-                            },
-                            onBack = viewModel::closeSubScreen,
-                            onCopyMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
-                        )
-                    } else {
-                        LaunchedEffect(Unit) { viewModel.closeSubScreen() }
                     }
                 }
                 SubScreen.SeasonalRanking -> SeasonalRankingScreen(
@@ -1059,7 +1013,13 @@ private fun AuthenticatedArenaApp(
                                         bottomPadding = innerPadding,
                                         onToggleTheme = onSetDarkTheme,
                                         onToggleLanguage = onToggleLanguage,
-                                        onAdminPanelClick = { viewModel.openSubScreen(SubScreen.AdminPanel) },
+                                        onAdminPanelClick = {
+                                            context.startActivity(
+                                                Intent(context, AdminPortalActivity::class.java).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                                                }
+                                            )
+                                        },
                                         onWalletClick = { viewModel.openSubScreen(SubScreen.Wallet) },
                                         onAddMoneyClick = { viewModel.openSubScreen(SubScreen.AddMoney) },
                                         onWithdrawClick = { viewModel.openSubScreen(SubScreen.Withdraw) },
@@ -1280,6 +1240,9 @@ private fun AuthenticatedArenaApp(
             callRoom = room,
             myUid = currentUserId,
             socialRepository = socialViewModel.socialRepository,
+            onSendVoiceNote = if (profile != null) {
+                { file, dur -> socialViewModel.sendVoiceMessageForCall(room, profile, file, dur) }
+            } else null,
             onHangUp = socialViewModel::leaveOrEndActiveCall,
             onRemoteEnded = socialViewModel::setActiveCallEndedLocally
         )

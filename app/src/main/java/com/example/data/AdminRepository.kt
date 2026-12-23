@@ -413,7 +413,7 @@ class AdminRepository(private val db: FirebaseFirestore) {
     // --- Animated Badges Assignment (V-Badge, Pro Badge, etc.) ---
     suspend fun assignPlayerBadges(user: UserProfile, badges: List<String>): Result<Unit> = runCatching {
         requireAdmin()
-        val cleanBadges = badges.distinct().take(10)
+        val cleanBadges = badges.distinct().take(25)
         val batch = db.batch()
         batch.update(
             userDoc(user.userId),

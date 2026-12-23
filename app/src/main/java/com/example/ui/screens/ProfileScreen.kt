@@ -93,6 +93,8 @@ import com.example.ui.components.FreeFireLevelBadge
 import com.example.ui.components.GlowingRingAvatar
 import com.example.ui.components.ModeImage
 import com.example.ui.components.PlayerIdentityLine
+import com.example.ui.components.primeGlowBorder
+import com.example.ui.components.primeShimmerSweep
 import com.example.ui.theme.AddMoneyBrush
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandGold
@@ -238,6 +240,7 @@ fun ProfileScreen(
                     }
                     // Banner + Overlapping Avatar
                     Box(modifier = Modifier.fillMaxWidth().height(186.dp)) {
+                        val bannerUrl = profile?.bannerUrl.orEmpty()
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -245,6 +248,7 @@ fun ProfileScreen(
                                 .background(
                                     Brush.linearGradient(listOf(Color(0xFF0F172A), BrandBlue, BrandViolet))
                                 )
+                                .primeShimmerSweep(durationMillis = 3000, pauseFraction = 0.42f, shimmerAlpha = 0.28f)
                                 .clickable {
                                     bannerPicker.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -252,9 +256,9 @@ fun ProfileScreen(
                                 }
                                 .testTag("profile_banner_upload")
                         ) {
-                            if (!profile?.bannerUrl.isNullOrBlank()) {
+                            if (bannerUrl.isNotBlank()) {
                                 ModeImage(
-                                    imageData = profile?.bannerUrl.orEmpty(),
+                                    imageData = bannerUrl,
                                     presetKey = "hero",
                                     contentDescription = "Profile Banner",
                                     contentScale = ContentScale.Crop,
@@ -396,9 +400,10 @@ fun ProfileScreen(
                             }
                         }
 
-                        if (!profile?.badges.isNullOrEmpty()) {
+                        val playerBadges = profile?.badges.orEmpty()
+                        if (playerBadges.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
-                            AnimatedBadgeRow(badges = profile?.badges.orEmpty(), compact = false)
+                            AnimatedBadgeRow(badges = playerBadges, compact = false)
                         }
 
                         // Level / XP / Rating Bar
@@ -691,6 +696,8 @@ fun ProfileScreen(
                 Column(
                     modifier = Modifier
                         .background(WalletCardBrush)
+                        .primeShimmerSweep(durationMillis = 2800, pauseFraction = 0.35f, shimmerAlpha = 0.30f, cornerRadius = 22.dp)
+                        .primeGlowBorder(borderWidth = 1.4.dp, cornerRadius = 22.dp)
                         .padding(18.dp)
                 ) {
                     Row(
@@ -781,7 +788,10 @@ fun ProfileScreen(
                         .testTag("profile_add_money_button")
                 ) {
                     Column(
-                        modifier = Modifier.background(AddMoneyBrush).fillMaxSize(),
+                        modifier = Modifier
+                            .background(AddMoneyBrush)
+                            .primeShimmerSweep(durationMillis = 2600, pauseFraction = 0.38f, shimmerAlpha = 0.36f, cornerRadius = 18.dp)
+                            .fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -804,7 +814,10 @@ fun ProfileScreen(
                         .testTag("profile_withdraw_button")
                 ) {
                     Column(
-                        modifier = Modifier.background(WithdrawBrush).fillMaxSize(),
+                        modifier = Modifier
+                            .background(WithdrawBrush)
+                            .primeShimmerSweep(durationMillis = 2900, pauseFraction = 0.40f, shimmerAlpha = 0.34f, cornerRadius = 18.dp)
+                            .fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -825,8 +838,8 @@ fun ProfileScreen(
                 ProfileMenuRow(
                     icon = Icons.Rounded.AdminPanelSettings,
                     iconBg = Color(0xFF0F172A),
-                    title = "Admin Panel (Control Center)",
-                    subtitle = "Users, Matches, Rooms, Admins HQ Chat & Calls",
+                    title = "Open Admin App (Standalone)",
+                    subtitle = "Launch dedicated BM Admin control center",
                     onClick = onAdminPanelClick,
                     testTag = "profile_admin_panel_row"
                 )
@@ -1050,7 +1063,10 @@ private fun MainProfileStatTile(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = tint.copy(alpha = 0.1f),
-        modifier = modifier.border(1.dp, tint.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .primeShimmerSweep(durationMillis = 3400, pauseFraction = 0.55f, shimmerAlpha = 0.22f, tint = tint, cornerRadius = 14.dp)
+            .border(1.dp, tint.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
     ) {
         Column(
             modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),

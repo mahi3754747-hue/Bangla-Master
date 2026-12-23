@@ -87,7 +87,7 @@ service cloud.firestore {
         (!('rulesAccepted' in data) || data.rulesAccepted is bool) &&
         (!('signatureText' in data) || (data.signatureText is string && data.signatureText.size() <= 100)) &&
         (!('signatureDate' in data) || (data.signatureDate is string && data.signatureDate.size() <= 40)) &&
-        (!('badges' in data) || (data.badges is list && data.badges.size() <= 12)) &&
+        (!('badges' in data) || (data.badges is list && data.badges.size() <= 25)) &&
         (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() <= 30)) &&
         (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 100000)) &&
         (!('lastSpinDate' in data) || (data.lastSpinDate is string && data.lastSpinDate.size() <= 20)) &&
@@ -126,7 +126,7 @@ service cloud.firestore {
         (!('totalFeePaid' in data) || (data.totalFeePaid is int && data.totalFeePaid >= 0 && data.totalFeePaid <= 200000)) &&
         (!('teammatesSummary' in data) || (data.teammatesSummary is string && data.teammatesSummary.size() <= 300)) &&
         (!('payerUsername' in data) || (data.payerUsername is string && data.payerUsername.size() <= 40)) &&
-        (!('userBadges' in data) || (data.userBadges is list && data.userBadges.size() <= 12)) &&
+        (!('userBadges' in data) || (data.userBadges is list && data.userBadges.size() <= 25)) &&
         (!('equippedTitle' in data) || (data.equippedTitle is string && data.equippedTitle.size() <= 40)) &&
         (!('killsAwarded' in data) || (data.killsAwarded is int && data.killsAwarded >= 0 && data.killsAwarded <= 500)) &&
         (!('positionAwarded' in data) || (data.positionAwarded is int && data.positionAwarded >= 0 && data.positionAwarded <= 200)) &&
@@ -245,7 +245,7 @@ service cloud.firestore {
         (!('level' in data) || (data.level is int && data.level >= 1 && data.level <= 10000)) &&
         (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 100000)) &&
         (!('lastActiveAtMillis' in data) || (data.lastActiveAtMillis is int && data.lastActiveAtMillis >= 0)) &&
-        (!('badges' in data) || (data.badges is list && data.badges.size() <= 12)) &&
+        (!('badges' in data) || (data.badges is list && data.badges.size() <= 25)) &&
         data.totalMatches is int && data.totalMatches >= 0 && data.totalMatches <= 100000 &&
         data.totalKills is int && data.totalKills >= 0 && data.totalKills <= 1000000 &&
         data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 100000 &&

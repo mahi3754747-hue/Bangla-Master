@@ -56,6 +56,8 @@ import com.example.data.MissionClaimDoc
 import com.example.data.MissionDoc
 import com.example.data.PlayerProgressionUtils
 import com.example.data.UserProfile
+import com.example.ui.components.primeGlowBorder
+import com.example.ui.components.primeShimmerSweep
 import com.example.ui.theme.BrandGold
 import com.example.ui.theme.BrandPink
 import com.example.ui.theme.BrandTeal
@@ -114,6 +116,8 @@ fun RewardsScreen(
             Column(
                 modifier = Modifier
                     .background(Brush.linearGradient(listOf(Color(0xFF0F172A), Color(0xFF1E3A8A), Color(0xFF5B21B6))))
+                    .primeShimmerSweep(durationMillis = 2600, pauseFraction = 0.32f, shimmerAlpha = 0.34f, cornerRadius = 22.dp)
+                    .primeGlowBorder(borderWidth = 1.4.dp, cornerRadius = 22.dp)
                     .padding(16.dp)
             ) {
                 Row(

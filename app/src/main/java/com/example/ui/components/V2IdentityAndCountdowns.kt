@@ -124,6 +124,7 @@ fun AnimatedTitleChip(
             .scale(glowScale)
             .clip(RoundedCornerShape(999.dp))
             .background(brush)
+            .primeShimmerSweep(durationMillis = 2200, shimmerAlpha = 0.48f, cornerRadius = 999.dp)
             .border(1.dp, Color.White.copy(alpha = 0.78f), RoundedCornerShape(999.dp))
             .padding(horizontal = if (compact) 6.dp else 9.dp, vertical = if (compact) 2.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -167,9 +168,14 @@ fun PlayerIdentityLine(
         if (equippedTitle.isNotBlank()) {
             AnimatedTitleChip(titleId = equippedTitle, compact = true)
         }
-        val leadBadge = badges.firstOrNull { it == "V_BADGE" }
-            ?: badges.firstOrNull { it == "PRO_BADGE" }
-            ?: badges.firstOrNull()
+        val leadPriority = listOf(
+            "PRIME_8", "PRIME_7", "PRIME_6",
+            "ESPORTS_PRO", "MODERATOR", "CREATOR_V3",
+            "V_BADGE", "PRO_BADGE",
+            "PRIME_5", "PRIME_4", "PRIME_3", "PRIME_2", "PRIME_1",
+            "CREATOR_V2", "CREATOR_V1", "CHAMPION", "LEGEND", "TOP_FRAGGER", "CREATOR"
+        )
+        val leadBadge = leadPriority.firstOrNull { it in badges } ?: badges.firstOrNull()
         if (!leadBadge.isNullOrBlank()) {
             AnimatedBadgeChip(badgeId = leadBadge, compact = true)
         }
@@ -397,6 +403,7 @@ fun FreeFireLevelBadge(
         Row(
             modifier = Modifier
                 .background(badgeBrush)
+                .primeShimmerSweep(durationMillis = 2300, shimmerAlpha = 0.44f, cornerRadius = 10.dp)
                 .border(1.5.dp, borderCol, RoundedCornerShape(10.dp))
                 .padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,

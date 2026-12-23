@@ -49,6 +49,15 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".AdminPortalActivity"
+            android:exported="true"
+            android:label="BM Admin"
+            android:launchMode="singleTop"
+            android:taskAffinity="com.aistudio.banglamaster.admin"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.MyApplication" />
+
         <service
             android:name=".rtc.CallForegroundService"
             android:exported="false"

@@ -6,13 +6,82 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
-enum class PlayerBadge(val id: String, val label: String, val shortLabel: String, val description: String) {
-    V_BADGE("V_BADGE", "V-Badge Verified", "V", "Official Free Fire style verified star badge"),
-    PRO_BADGE("PRO_BADGE", "Pro Badge", "PRO", "Bangladesh official esports pro tier emblem"),
-    CHAMPION("CHAMPION", "Champion", "CHAMP", "Tournament Booyah champion"),
-    TOP_FRAGGER("TOP_FRAGGER", "Top Fragger", "MVP", "Elite headshot & kill leader"),
-    LEGEND("LEGEND", "Legend", "LGND", "Veteran Bangla Master icon"),
-    CREATOR("CREATOR", "Verified Creator", "YT/TT", "Official content creator partner");
+enum class BadgeCategory(val label: String) {
+    SPECIAL("Moderator & Esports"),
+    CREATOR("Content Creators"),
+    PRIME("Prime Badges"),
+    CLASSIC("Classic Achievements")
+}
+
+enum class PlayerBadge(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+    val description: String,
+    val category: BadgeCategory = BadgeCategory.CLASSIC,
+    val tier: Int = 0
+) {
+    // --- Pic 2: Moderator & Esports ---
+    MODERATOR(
+        id = "MODERATOR",
+        label = "Moderator",
+        shortLabel = "MOD",
+        description = "Official Bangla Master hexagonal gold 'F' moderator shield",
+        category = BadgeCategory.SPECIAL,
+        tier = 1
+    ),
+    ESPORTS_PRO(
+        id = "ESPORTS_PRO",
+        label = "Esports Pro",
+        shortLabel = "E-PRO",
+        description = "Crowned golden esports champion 'PRO' emblem",
+        category = BadgeCategory.SPECIAL,
+        tier = 2
+    ),
+
+    // --- Pic 2: Content Creators (3 V-Badge Tiers) ---
+    CREATOR_V1(
+        id = "CREATOR_V1",
+        label = "Creator Tier I",
+        shortLabel = "V-I",
+        description = "Bronze hexagonal Content Creator V-Badge",
+        category = BadgeCategory.CREATOR,
+        tier = 1
+    ),
+    CREATOR_V2(
+        id = "CREATOR_V2",
+        label = "Creator Tier II",
+        shortLabel = "V-II",
+        description = "Crimson & gold winged wreath Creator V-Badge",
+        category = BadgeCategory.CREATOR,
+        tier = 2
+    ),
+    CREATOR_V3(
+        id = "CREATOR_V3",
+        label = "Creator Tier III",
+        shortLabel = "V-III",
+        description = "Royal purple & gold crowned wreath Creator V-Badge",
+        category = BadgeCategory.CREATOR,
+        tier = 3
+    ),
+
+    // --- Pic 2 & Video 3: Prime Badges 1-8 ---
+    PRIME_1("PRIME_1", "Prime 1", "P1", "Prime Level 1 winged golden emblem", BadgeCategory.PRIME, 1),
+    PRIME_2("PRIME_2", "Prime 2", "P2", "Prime Level 2 winged golden emblem", BadgeCategory.PRIME, 2),
+    PRIME_3("PRIME_3", "Prime 3", "P3", "Prime Level 3 winged golden emblem", BadgeCategory.PRIME, 3),
+    PRIME_4("PRIME_4", "Prime 4", "P4", "Prime Level 4 radiant diamond emblem", BadgeCategory.PRIME, 4),
+    PRIME_5("PRIME_5", "Prime 5", "P5", "Prime Level 5 crest diamond emblem", BadgeCategory.PRIME, 5),
+    PRIME_6("PRIME_6", "Prime 6", "P6", "Prime Level 6 gilded wing emblem", BadgeCategory.PRIME, 6),
+    PRIME_7("PRIME_7", "Prime 7", "P7", "Prime Level 7 ascended spike-wing emblem", BadgeCategory.PRIME, 7),
+    PRIME_8("PRIME_8", "Prime 8", "P8", "Ultimate Prime 8 amethyst crystal & radiant gold emblem", BadgeCategory.PRIME, 8),
+
+    // --- Classic Existing Badges (preserved for compatibility) ---
+    V_BADGE("V_BADGE", "V-Badge Verified", "V", "Official Free Fire style verified star badge", BadgeCategory.CLASSIC, 1),
+    PRO_BADGE("PRO_BADGE", "Pro Badge", "PRO", "Bangladesh official esports pro tier emblem", BadgeCategory.CLASSIC, 2),
+    CHAMPION("CHAMPION", "Champion", "CHAMP", "Tournament Booyah champion", BadgeCategory.CLASSIC, 3),
+    TOP_FRAGGER("TOP_FRAGGER", "Top Fragger", "MVP", "Elite headshot & kill leader", BadgeCategory.CLASSIC, 4),
+    LEGEND("LEGEND", "Legend", "LGND", "Veteran Bangla Master icon", BadgeCategory.CLASSIC, 5),
+    CREATOR("CREATOR", "Verified Creator", "YT/TT", "Official content creator partner", BadgeCategory.CLASSIC, 6);
 
     companion object {
         fun fromId(id: String): PlayerBadge? = entries.firstOrNull { it.id == id }

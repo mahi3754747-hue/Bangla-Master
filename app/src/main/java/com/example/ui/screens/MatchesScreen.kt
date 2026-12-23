@@ -48,16 +48,10 @@ import com.example.data.Tournament
 import com.example.data.TournamentCatalog
 import com.example.ui.components.TournamentCard
 import com.example.ui.components.formatBdt
+import com.example.ui.components.primeShimmerSweep
 import com.example.ui.theme.AmberGold
-import com.example.ui.theme.DarkBorder
-import com.example.ui.theme.DarkCard
-import com.example.ui.theme.DarkElevated
-import com.example.ui.theme.DarkShell
 import com.example.ui.theme.EmeraldAction
 import com.example.ui.theme.SunsetOrange
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 
 @Composable
 fun MyMatchesScreen(
@@ -66,11 +60,16 @@ fun MyMatchesScreen(
     onCopyMessage: (String) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    val bg = MaterialTheme.colorScheme.background
+    val cardColor = MaterialTheme.colorScheme.surface
+    val elevatedColor = MaterialTheme.colorScheme.surfaceVariant
+    val onCard = MaterialTheme.colorScheme.onSurface
+    val onMuted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkShell)
+            .background(bg)
     ) {
         Box(
             modifier = Modifier
@@ -85,7 +84,7 @@ fun MyMatchesScreen(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp
                 ),
-                color = TextPrimary
+                color = onCard
             )
         }
 
@@ -99,7 +98,7 @@ fun MyMatchesScreen(
             ) {
                 Text(
                     text = "No Matches Found",
-                    color = TextSecondary,
+                    color = onMuted,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Normal,
                     textAlign = TextAlign.Center
@@ -122,7 +121,16 @@ fun MyMatchesScreen(
                                 color = EmeraldAction.copy(alpha = 0.16f),
                                 shape = RoundedCornerShape(14.dp),
                                 border = BorderStroke(1.dp, EmeraldAction),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .primeShimmerSweep(
+                                        durationMillis = 2400,
+                                        pauseFraction = 0.30f,
+                                        shimmerAlpha = 0.32f,
+                                        tint = EmeraldAction,
+                                        cornerRadius = 14.dp
+                                    )
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -140,7 +148,7 @@ fun MyMatchesScreen(
                                         )
                                         Text(
                                             text = "ID: ${reg.roomId}  •  PASS: ${reg.roomPassword}",
-                                            color = TextPrimary,
+                                            color = onCard,
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -173,7 +181,7 @@ fun MyMatchesScreen(
 
                         Surface(
                             onClick = { if (matchedTournament != null) onTournamentClick(matchedTournament) },
-                            color = DarkCard,
+                            color = cardColor,
                             shape = RoundedCornerShape(16.dp),
                             border = BorderStroke(1.dp, EmeraldAction.copy(alpha = 0.55f)),
                             modifier = Modifier.fillMaxWidth()
@@ -191,12 +199,12 @@ fun MyMatchesScreen(
                                         Text(
                                             text = reg.tournamentTitle,
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = TextPrimary
+                                            color = onCard
                                         )
                                         Text(
                                             text = "${reg.scheduleLabel} • ${reg.mapName} • Slot #${reg.slotNumber} (${reg.teamMode})",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary
+                                            color = onMuted
                                         )
                                     }
                                     Surface(
@@ -216,7 +224,7 @@ fun MyMatchesScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(DarkElevated)
+                                        .background(elevatedColor)
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
@@ -227,7 +235,7 @@ fun MyMatchesScreen(
                                         Column {
                                             Text(
                                                 text = "ID: ${reg.roomId}",
-                                                color = TextPrimary,
+                                                color = onCard,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 14.sp
                                             )
@@ -246,13 +254,13 @@ fun MyMatchesScreen(
                                         },
                                         modifier = Modifier.testTag("copy_room_${reg.tournamentId}")
                                     ) {
-                                        Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Room ID", tint = TextPrimary)
+                                        Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Room ID", tint = onCard)
                                     }
                                 }
                                 if (reg.teammatesSummary.isNotBlank()) {
                                     Text(
                                         text = "Teammates: ${reg.teammatesSummary}",
-                                        color = TextSecondary,
+                                        color = onMuted,
                                         fontSize = 11.5.sp
                                     )
                                 }
@@ -260,7 +268,7 @@ fun MyMatchesScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("IGN: ${reg.ign}", color = TextMuted, fontSize = 12.sp)
+                                    Text("IGN: ${reg.ign}", color = onMuted, fontSize = 12.sp)
                                     Text(
                                         if (reg.freeTicketUsed) "FREE TICKET" else "Entry: ${if (reg.entryFee == 0L) "FREE" else formatBdt(reg.entryFee)}",
                                         color = if (reg.freeTicketUsed) EmeraldAction else SunsetOrange,
@@ -296,13 +304,17 @@ fun CategoryMatchesScreen(
 
     val joinedIds = registrations.map { it.tournamentId }.toSet()
     val filtered = TournamentCatalog.tournaments.filter { it.category == category }
+    val bg = MaterialTheme.colorScheme.background
+    val cardColor = MaterialTheme.colorScheme.surface
+    val onCard = MaterialTheme.colorScheme.onSurface
+    val onMuted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkShell)
+            .background(bg)
     ) {
-        Surface(color = DarkCard, modifier = Modifier.fillMaxWidth()) {
+        Surface(color = cardColor, modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -311,13 +323,13 @@ fun CategoryMatchesScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("category_matches_back")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = onCard)
                 }
                 Column {
                     Text(
                         text = category.title,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = TextPrimary
+                        color = onCard
                     )
                     Text(
                         text = "${filtered.size} active rooms • ${category.subtitle}",
@@ -343,7 +355,7 @@ fun CategoryMatchesScreen(
                             .padding(vertical = 80.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("No Matches Found", color = TextSecondary, fontSize = 16.sp)
+                        Text("No Matches Found", color = onMuted, fontSize = 16.sp)
                     }
                 }
             } else {

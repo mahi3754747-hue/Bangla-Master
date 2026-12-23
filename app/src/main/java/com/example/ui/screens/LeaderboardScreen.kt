@@ -104,9 +104,11 @@ fun LeaderboardScreen(
         }
         val baseline = TournamentCatalog.leaderboardFor(0).mapIndexed { idx, entry ->
             val b = when (idx) {
-                0 -> listOf("V_BADGE", "CHAMPION")
-                1 -> listOf("PRO_BADGE")
-                2 -> listOf("TOP_FRAGGER")
+                0 -> listOf("PRIME_8", "CHAMPION")
+                1 -> listOf("ESPORTS_PRO", "PRO_BADGE")
+                2 -> listOf("CREATOR_V3", "TOP_FRAGGER")
+                3 -> listOf("MODERATOR")
+                4 -> listOf("PRIME_7")
                 else -> emptyList()
             }
             val t = when (idx) {

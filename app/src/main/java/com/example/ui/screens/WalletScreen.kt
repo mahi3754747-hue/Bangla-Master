@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PlayCircleOutline
@@ -50,16 +48,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.UserProfile
 import com.example.ui.components.formatBdt
+import com.example.ui.components.primeGlowBorder
+import com.example.ui.components.primeShimmerSweep
 import com.example.ui.theme.AmberGold
-import com.example.ui.theme.CardWhite
-import com.example.ui.theme.DarkShell
 import com.example.ui.theme.DeepIndigo
 import com.example.ui.theme.EmeraldAction
-import com.example.ui.theme.LightBorder
-import com.example.ui.theme.LightTextPrimary
-import com.example.ui.theme.LightTextSecondary
 import com.example.ui.theme.SunsetOrange
-import com.example.ui.theme.TextPrimary
 
 @Composable
 fun WalletScreen(
@@ -76,10 +70,16 @@ fun WalletScreen(
     val depositedBalance = profile?.depositBalance ?: 0L
     val winningBalance = profile?.winningBalance ?: 0L
 
+    val bg = MaterialTheme.colorScheme.background
+    val cardColor = MaterialTheme.colorScheme.surface
+    val onCard = MaterialTheme.colorScheme.onSurface
+    val onCardMuted = MaterialTheme.colorScheme.onSurfaceVariant
+    val dividerColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkShell)
+            .background(bg)
             .navigationBarsPadding()
     ) {
         // Header
@@ -91,12 +91,12 @@ fun WalletScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("wallet_back_button")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = onCard)
             }
             Text(
                 text = "My Wallet",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = TextPrimary
+                color = onCard
             )
         }
 
@@ -107,7 +107,7 @@ fun WalletScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Blue-Purple Gaming Debit Card
+            // Animated Gaming Debit Card with Video 3 Diagonal Specular Shimmer & Glowing Border
             item {
                 Box(
                     modifier = Modifier
@@ -116,9 +116,16 @@ fun WalletScreen(
                         .clip(RoundedCornerShape(22.dp))
                         .background(
                             Brush.linearGradient(
-                                listOf(Color(0xFF4B6CB7), Color(0xFF5B4BE6), Color(0xFF392B8F))
+                                listOf(Color(0xFF1E3A8A), Color(0xFF5B21B6), Color(0xFF0F172A))
                             )
                         )
+                        .primeShimmerSweep(
+                            durationMillis = 2600,
+                            pauseFraction = 0.30f,
+                            shimmerAlpha = 0.36f,
+                            cornerRadius = 22.dp
+                        )
+                        .primeGlowBorder(borderWidth = 1.6.dp, cornerRadius = 22.dp)
                         .padding(20.dp)
                 ) {
                     Column(
@@ -139,23 +146,24 @@ fun WalletScreen(
                                         .background(
                                             Brush.linearGradient(listOf(Color(0xFFFFE082), AmberGold))
                                         )
+                                        .primeShimmerSweep(durationMillis = 2000, shimmerAlpha = 0.55f, cornerRadius = 6.dp)
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Icon(
                                     imageVector = Icons.Filled.Wifi,
                                     contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.8f),
+                                    tint = Color.White.copy(alpha = 0.85f),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text("Bangla Master", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text("WALLET", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, letterSpacing = 1.5.sp)
+                                Text("WALLET", color = Color(0xFFFDE68A), fontSize = 10.sp, letterSpacing = 1.5.sp)
                             }
                         }
 
                         Column {
-                            Text("Available Balance", color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+                            Text("Available Balance", color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp)
                             Text(
                                 text = formatBdt(availableBalance),
                                 color = Color.White,
@@ -172,7 +180,7 @@ fun WalletScreen(
                             Text("••••   ••••   ••••   ••••", color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, letterSpacing = 1.sp)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(horizontalAlignment = Alignment.End) {
-                                    Text("VALID THRU", color = Color.White.copy(alpha = 0.6f), fontSize = 8.sp)
+                                    Text("VALID THRU", color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp)
                                     Text("12/30", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                                 Spacer(Modifier.width(12.dp))
@@ -191,12 +199,16 @@ fun WalletScreen(
                 }
             }
 
-            // Split white DEPOSITED | WINNING card
+            // Theme-aware Split DEPOSITED | WINNING card
             item {
                 Surface(
-                    color = CardWhite,
+                    color = cardColor,
                     shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .primeShimmerSweep(durationMillis = 3600, pauseFraction = 0.58f, shimmerAlpha = 0.16f, cornerRadius = 18.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -208,21 +220,21 @@ fun WalletScreen(
                             modifier = Modifier.weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("DEPOSITED", color = LightTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                            Text("DEPOSITED", color = onCardMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                             Spacer(Modifier.height(4.dp))
-                            Text(formatBdt(depositedBalance), color = LightTextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Text(formatBdt(depositedBalance), color = onCard, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         }
                         Box(
                             modifier = Modifier
                                 .width(1.dp)
                                 .height(42.dp)
-                                .background(LightBorder)
+                                .background(dividerColor)
                         )
                         Column(
                             modifier = Modifier.weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("WINNING", color = LightTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                            Text("WINNING", color = onCardMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                             Spacer(Modifier.height(4.dp))
                             Text(formatBdt(winningBalance), color = EmeraldAction, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         }
@@ -230,7 +242,7 @@ fun WalletScreen(
                 }
             }
 
-            // Indigo + Add Money and Emerald Withdraw buttons
+            // Shimmering Indigo + Add Money and Emerald Withdraw buttons
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -243,6 +255,8 @@ fun WalletScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .primeShimmerSweep(durationMillis = 2500, pauseFraction = 0.36f, shimmerAlpha = 0.38f, cornerRadius = 26.dp)
                             .testTag("wallet_add_money_button")
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -256,6 +270,8 @@ fun WalletScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .primeShimmerSweep(durationMillis = 2800, pauseFraction = 0.38f, shimmerAlpha = 0.36f, cornerRadius = 26.dp)
                             .testTag("wallet_withdraw_button")
                     ) {
                         Icon(Icons.Filled.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -265,15 +281,16 @@ fun WalletScreen(
                 }
             }
 
-            // White Quick Actions card
+            // Theme-aware Quick Actions card
             item {
                 Surface(
-                    color = CardWhite,
+                    color = cardColor,
                     shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 2.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Quick Actions", color = LightTextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("Quick Actions", color = onCard, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier
@@ -288,44 +305,45 @@ fun WalletScreen(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .background(DeepIndigo.copy(alpha = 0.12f)),
+                                    .background(DeepIndigo.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.History, contentDescription = null, tint = DeepIndigo)
+                                Icon(Icons.Filled.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Transaction History", color = LightTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text("View all deposits, entries & payouts", color = LightTextSecondary, fontSize = 12.sp)
+                                Text("Transaction History", color = onCard, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text("View all deposits, entries & payouts", color = onCardMuted, fontSize = 12.sp)
                             }
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = LightTextSecondary)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = onCardMuted)
                         }
                     }
                 }
             }
 
-            // White Learn and Support card with Bengali subtitles
+            // Theme-aware Learn and Support card
             item {
                 Surface(
-                    color = CardWhite,
+                    color = cardColor,
                     shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 2.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Learn and Support", color = LightTextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("Learn and Support", color = onCard, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Spacer(Modifier.height(8.dp))
                         SupportRow(
                             title = "How to Add Money",
                             subtitle = "কিভাবে টাকা অ্যাড করবেন",
                             onClick = onSupportGuideClick
                         )
-                        HorizontalDivider(color = LightBorder, modifier = Modifier.padding(vertical = 6.dp))
+                        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 6.dp))
                         SupportRow(
                             title = "How to Join a Match",
                             subtitle = "কিভাবে ম্যাচে জয়েন করবেন",
                             onClick = onSupportGuideClick
                         )
-                        HorizontalDivider(color = LightBorder, modifier = Modifier.padding(vertical = 6.dp))
+                        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 6.dp))
                         SupportRow(
                             title = "How to Join a Room",
                             subtitle = "কিভাবে রুমে জয়েন করবেন",
@@ -344,6 +362,8 @@ private fun SupportRow(
     subtitle: String,
     onClick: () -> Unit
 ) {
+    val onCard = MaterialTheme.colorScheme.onSurface
+    val onCardMuted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -362,9 +382,9 @@ private fun SupportRow(
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = LightTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text(subtitle, color = LightTextSecondary, fontSize = 12.sp)
+            Text(title, color = onCard, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(subtitle, color = onCardMuted, fontSize = 12.sp)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = LightTextSecondary)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = onCardMuted)
     }
 }

@@ -149,7 +149,7 @@ sealed interface AiGenState {
     data object Idle : AiGenState
     data object Loading : AiGenState
     data class Streaming(val text: String) : AiGenState
-    data class Error(val message: String) : AiGenState
+    data class Error(val message: String, val isRateLimited: Boolean = false, val retryAfterSec: Int = 0) : AiGenState
 }
 
 class AiCoachViewModel : ViewModel() {
@@ -163,6 +163,7 @@ class AiCoachViewModel : ViewModel() {
     private val _genState = MutableStateFlow<AiGenState>(AiGenState.Idle)
     val genState: StateFlow<AiGenState> = _genState.asStateFlow()
 
+    private var lastFailedPromptByPersona = mutableMapOf<String, String>()
     private val modelCache = mutableMapOf<String, Pair<GenerativeModel, GenerativeModel>>()
 
     private fun modelsFor(persona: AiCoachPersona): Pair<GenerativeModel, GenerativeModel> =
@@ -196,7 +197,23 @@ class AiCoachViewModel : ViewModel() {
 
     fun clearChat(persona: AiCoachPersona) {
         _messagesByPersona.update { map -> map - persona.id }
+        lastFailedPromptByPersona.remove(persona.id)
         _genState.value = AiGenState.Idle
+    }
+
+    fun retryLastPrompt() {
+        val persona = _selectedPersona.value
+        val last = lastFailedPromptByPersona[persona.id] ?: return
+        if (isAppCheckRateLimited()) {
+            val waitSec = appCheckCooldownRemainingSeconds().coerceAtLeast(1)
+            _genState.value = AiGenState.Error(
+                message = "Firebase App Check বিরতি চলছে। দয়া করে ${waitSec} সেকেন্ড পর আবার চাপুন।",
+                isRateLimited = true,
+                retryAfterSec = waitSec
+            )
+            return
+        }
+        sendPrompt(last, appendUserBubble = false)
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -231,25 +248,29 @@ class AiCoachViewModel : ViewModel() {
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
-    fun sendPrompt(rawPrompt: String) {
+    fun sendPrompt(rawPrompt: String, appendUserBubble: Boolean = true) {
         val prompt = rawPrompt.trim()
         if (prompt.isEmpty() || _genState.value is AiGenState.Loading || _genState.value is AiGenState.Streaming) {
             return
         }
         val persona = _selectedPersona.value
         val existing = _messagesByPersona.value[persona.id].orEmpty()
-        val historyContent: List<Content> = existing.takeLast(12).map { bubble ->
+        val historySource = if (appendUserBubble) existing else existing.dropLast(1)
+        val historyContent: List<Content> = historySource.takeLast(12).map { bubble ->
             content(if (bubble.isUser) "user" else "model") { text(bubble.text) }
         }
 
-        val userBubble = AiChatBubble(
-            id = "u_${System.currentTimeMillis()}",
-            isUser = true,
-            text = prompt
-        )
-        _messagesByPersona.update { map ->
-            map + (persona.id to (existing + userBubble))
+        if (appendUserBubble) {
+            val userBubble = AiChatBubble(
+                id = "u_${System.currentTimeMillis()}",
+                isUser = true,
+                text = prompt
+            )
+            _messagesByPersona.update { map ->
+                map + (persona.id to (existing + userBubble))
+            }
         }
+        lastFailedPromptByPersona[persona.id] = prompt
         _genState.value = AiGenState.Loading
 
         viewModelScope.launch {
@@ -270,6 +291,16 @@ class AiCoachViewModel : ViewModel() {
             }
 
             try {
+                if (isAppCheckRateLimited()) {
+                    val waitSec = appCheckCooldownRemainingSeconds().coerceAtLeast(1)
+                    _genState.value = AiGenState.Error(
+                        message = "অনেকবার চেষ্টা করার কারণে Firebase App Check সাময়িকভাবে বিরতি দিয়েছে।\nদয়া করে ${waitSec} সেকেন্ড অপেক্ষা করে 'আবার চেষ্টা করুন' চাপুন।\n\nস্ট্যাটাস: ${getAppCheckDiagnostic()}",
+                        isRateLimited = true,
+                        retryAfterSec = waitSec
+                    )
+                    return@launch
+                }
+
                 val finalReply = try {
                     executeChat()
                 } catch (firstErr: Exception) {
@@ -278,13 +309,13 @@ class AiCoachViewModel : ViewModel() {
                         rawFirst.contains("403") ||
                         rawFirst.contains("attestation", ignoreCase = true)
                     if (isAppCheckErr && !isAppCheckRateLimited() && !rawFirst.contains("too many attempts", ignoreCase = true)) {
-                        // First try cached token; AppCheckHelper internally enforces cooldown before forcing refresh.
-                        val refreshed = suspendCancellableCoroutine<Boolean> { cont ->
-                            tryRefreshAppCheckTokenAsync(forceRefresh = true) { ok, _ ->
+                        // Use cached token check (never force-refresh immediately on failure) to prevent hammering reCAPTCHA.
+                        val ready = suspendCancellableCoroutine<Boolean> { cont ->
+                            tryRefreshAppCheckTokenAsync(forceRefresh = false) { ok, _ ->
                                 if (cont.isActive) cont.resume(ok)
                             }
                         }
-                        if (refreshed) {
+                        if (ready) {
                             modelCache.remove(persona.id)
                             executeChat()
                         } else {
@@ -295,6 +326,7 @@ class AiCoachViewModel : ViewModel() {
                     }
                 }
                 if (finalReply.isNotBlank()) {
+                    lastFailedPromptByPersona.remove(persona.id)
                     val aiBubble = AiChatBubble(
                         id = "m_${System.currentTimeMillis()}",
                         isUser = false,
@@ -321,10 +353,10 @@ class AiCoachViewModel : ViewModel() {
                     raw.contains("too many attempts", ignoreCase = true) ||
                     diag.contains("too many attempts", ignoreCase = true) ||
                     diag.contains("Rate limited", ignoreCase = true)
+                val waitSec = appCheckCooldownRemainingSeconds().coerceAtLeast(30)
                 val msg = when {
                     isRateLimited -> {
-                        val waitSec = appCheckCooldownRemainingSeconds().coerceAtLeast(30)
-                        "অনেকবার চেষ্টা করার কারণে Firebase App Check সাময়িকভাবে বিরতি দিয়েছে।\nদয়া করে প্রায় $waitSec সেকেন্ড অপেক্ষা করে আবার প্রশ্ন পাঠান।\n\nস্ট্যাটাস: $diag"
+                        "অনেকবার চেষ্টা করার কারণে Firebase App Check সাময়িকভাবে বিরতি দিয়েছে।\nদয়া করে প্রায় ${waitSec} সেকেন্ড অপেক্ষা করে নিচের বাটন থেকে আবার চেষ্টা করুন।\n\nস্ট্যাটাস: $diag"
                     }
                     raw.contains("app check", ignoreCase = true) || raw.contains("403") -> {
                         "AI চালু করতে App Check যাচাই ব্যর্থ হয়েছে।\nস্ট্যাটাস: $diag\n\nসমাধান:\n১) এই APK-এর SHA-1 ও SHA-256 কী Firebase Console-এ যোগ করুন।\n২) Firebase Console → App Check-এ reCAPTCHA Enterprise (com.aistudio.banglamaster.kqzvpr) চালু রাখুন।"
@@ -333,7 +365,11 @@ class AiCoachViewModel : ViewModel() {
                         raw.ifBlank { "AI কানেকশন সমস্যা হয়েছে। ইন্টারনেট চেক করে আবার চেষ্টা করুন।" }
                     }
                 }
-                _genState.value = AiGenState.Error(msg)
+                _genState.value = AiGenState.Error(
+                    message = msg,
+                    isRateLimited = isRateLimited,
+                    retryAfterSec = if (isRateLimited) waitSec else 0
+                )
             }
         }
     }

@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,9 +33,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.ScreenShare
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.StopScreenShare
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
@@ -47,6 +52,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,22 +68,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.CallRoomDoc
 import com.example.data.SocialRepository
 import com.example.rtc.CallForegroundService
 import com.example.rtc.WebRtcCallEngine
 import com.example.ui.components.GlowingRingAvatar
+import com.example.ui.components.primeShimmerSweep
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandGold
 import com.example.ui.theme.BrandRed
 import com.example.ui.theme.BrandTeal
 import com.example.ui.theme.BrandViolet
 import com.example.ui.theme.DisplayFontFamily
+import com.example.util.VoiceMessageController
 import kotlinx.coroutines.delay
 import org.webrtc.EglBase
+import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
+import java.io.File
 import java.util.Locale
 
 /**
@@ -129,7 +140,11 @@ fun IncomingCallOverlay(
                 color = Color.White
             )
             if (call.scope != "DIRECT") {
-                Surface(shape = RoundedCornerShape(999.dp), color = BrandViolet.copy(alpha = 0.35f)) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = BrandViolet.copy(alpha = 0.35f),
+                    modifier = Modifier.primeShimmerSweep(durationMillis = 2200, shimmerAlpha = 0.4f, cornerRadius = 999.dp)
+                ) {
                     Text(
                         text = if (call.scope == "ADMIN") "Admin HQ Call" else "Group Call",
                         color = BrandGold,
@@ -172,14 +187,18 @@ fun IncomingCallOverlay(
 }
 
 /**
- * Full-bleed Active WebRTC Call Screen with remote video/screen share grid,
- * local PiP preview, live call timer, Mute, Speaker, Camera, Flip, Screen Share & Hang Up.
+ * Full-bleed Active WebRTC Call Screen with:
+ * - Fixed remote video/screen share grid (proper sink swap + SCALE_ASPECT_FIT for screen share)
+ * - Fixed local PiP preview (zOrderMediaOverlay = true, front/back mirror aware)
+ * - In-call Voice Send button (records & sends quick voice note straight to the chat thread!)
+ * - Mute, Speaker, Camera (with runtime permission), Flip, Screen Share & Hang Up.
  */
 @Composable
 fun ActiveCallScreen(
     callRoom: CallRoomDoc,
     myUid: String,
     socialRepository: SocialRepository,
+    onSendVoiceNote: ((File, Long) -> Unit)? = null,
     onHangUp: () -> Unit,
     onRemoteEnded: () -> Unit
 ) {
@@ -198,8 +217,13 @@ fun ActiveCallScreen(
     val isMuted by engine.isMuted.collectAsStateWithLifecycle()
     val isSpeaker by engine.isSpeakerOn.collectAsStateWithLifecycle()
     val isCameraOn by engine.isCameraOn.collectAsStateWithLifecycle()
+    val isFrontCamera by engine.isFrontCamera.collectAsStateWithLifecycle()
     val isScreenSharing by engine.isScreenSharing.collectAsStateWithLifecycle()
     val connLabel by engine.connectionLabel.collectAsStateWithLifecycle()
+
+    var isRecordingVoice by remember { mutableStateOf(false) }
+    var voiceRecordSec by remember { mutableLongStateOf(0L) }
+    val voiceController = remember(context) { VoiceMessageController(context) }
 
     var elapsedSec by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
@@ -208,6 +232,15 @@ fun ActiveCallScreen(
         while (true) {
             delay(1000L)
             elapsedSec += 1L
+        }
+    }
+    LaunchedEffect(isRecordingVoice) {
+        if (isRecordingVoice) {
+            voiceRecordSec = 0L
+            while (isRecordingVoice) {
+                delay(1000L)
+                voiceRecordSec += 1L
+            }
         }
     }
     LaunchedEffect(liveRoom?.participantUids, liveRoom?.status) {
@@ -220,11 +253,25 @@ fun ActiveCallScreen(
     }
     DisposableEffect(callRoom.id) {
         onDispose {
+            runCatching { voiceController.release() }
             engine.release()
             CallForegroundService.stop(context)
         }
     }
 
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) engine.toggleCamera()
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val startedFile = voiceController.startRecording()
+            if (startedFile != null) isRecordingVoice = true
+        }
+    }
     val screenCaptureLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -236,6 +283,7 @@ fun ActiveCallScreen(
     val formattedTime = remember(elapsedSec) {
         String.format(Locale.US, "%02d:%02d", elapsedSec / 60L, elapsedSec % 60L)
     }
+    val activeShareUid = liveRoom?.screenSharingUid.orEmpty()
 
     Box(
         modifier = Modifier
@@ -250,11 +298,14 @@ fun ActiveCallScreen(
             Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 remoteList.chunked(2).forEach { rowItems ->
                     Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        rowItems.forEach { (_, track) ->
+                        rowItems.forEach { (peerUid, track) ->
+                            val isRemoteScreen = activeShareUid.isNotBlank() && activeShareUid == peerUid
                             WebRtcVideoRenderer(
                                 videoTrack = track,
                                 eglBase = engine.eglBase,
                                 mirror = false,
+                                zOrderMediaOverlay = false,
+                                fitMode = isRemoteScreen,
                                 modifier = Modifier.weight(1f).fillMaxSize()
                             )
                         }
@@ -285,9 +336,12 @@ fun ActiveCallScreen(
 
         // Top Call Header
         Surface(
-            color = Color.Black.copy(alpha = 0.45f),
+            color = Color.Black.copy(alpha = 0.52f),
             shape = RoundedCornerShape(999.dp),
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 12.dp)
+                .primeShimmerSweep(durationMillis = 3200, pauseFraction = 0.5f, shimmerAlpha = 0.22f, cornerRadius = 999.dp)
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
@@ -299,14 +353,39 @@ fun ActiveCallScreen(
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
                 )
-                if (liveRoom?.screenSharingUid?.isNotBlank() == true) {
+                if (activeShareUid.isNotBlank()) {
                     Spacer(Modifier.width(8.dp))
                     Text("SCREEN", color = BrandGold, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
 
-        // Local PiP Preview
+        // Voice Recording Status Banner (when recording an in-call voice note)
+        if (isRecordingVoice) {
+            Surface(
+                color = BrandRed.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 56.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "ভয়েস রেকর্ড চলছে • ${voiceRecordSec}s (থামিয়ে পাঠাতে ট্যাপ করুন)",
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // Local PiP Preview (zOrderMediaOverlay = true ensures it stays ABOVE remote surface!)
         val activeLocalTrack = localTrack
         if (activeLocalTrack != null && isCameraOn) {
             Box(
@@ -315,27 +394,32 @@ fun ActiveCallScreen(
                     .padding(top = 64.dp, end = 14.dp)
                     .size(width = 108.dp, height = 152.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .border(2.dp, BrandBlue, RoundedCornerShape(16.dp))
+                    .border(2.dp, if (isScreenSharing) BrandGold else BrandBlue, RoundedCornerShape(16.dp))
             ) {
                 WebRtcVideoRenderer(
                     videoTrack = activeLocalTrack,
                     eglBase = engine.eglBase,
-                    mirror = !isScreenSharing,
+                    mirror = !isScreenSharing && isFrontCamera,
+                    zOrderMediaOverlay = true,
+                    fitMode = isScreenSharing,
                     modifier = Modifier.fillMaxSize()
                 )
             }
         }
 
-        // Bottom Controls Dock
+        // Bottom Controls Dock (includes In-Call Voice Send!)
         Surface(
-            color = Color(0xCC0F172A),
+            color = Color(0xD90F172A),
             shape = RoundedCornerShape(28.dp),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 20.dp)
+                .padding(horizontal = 12.dp, vertical = 18.dp)
         ) {
-            Column(modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     CallControlButton(
                         icon = if (isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
@@ -353,7 +437,17 @@ fun ActiveCallScreen(
                         icon = if (isCameraOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
                         label = "Camera",
                         active = isCameraOn,
-                        onClick = engine::toggleCamera
+                        onClick = {
+                            val hasCam = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (!isCameraOn && !hasCam) {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            } else {
+                                engine.toggleCamera()
+                            }
+                        }
                     )
                     CallControlButton(
                         icon = Icons.Rounded.Cameraswitch,
@@ -375,6 +469,35 @@ fun ActiveCallScreen(
                             }
                         }
                     )
+                    if (onSendVoiceNote != null) {
+                        CallControlButton(
+                            icon = if (isRecordingVoice) Icons.Rounded.Stop else Icons.Rounded.RecordVoiceOver,
+                            label = if (isRecordingVoice) "Send" else "Voice",
+                            active = isRecordingVoice,
+                            activeColor = BrandRed,
+                            testTag = "active_call_voice_send",
+                            onClick = {
+                                if (isRecordingVoice) {
+                                    isRecordingVoice = false
+                                    val pair = voiceController.stopRecording()
+                                    if (pair != null && pair.first.exists()) {
+                                        onSendVoiceNote(pair.first, pair.second.coerceAtLeast(1L))
+                                    }
+                                } else {
+                                    val hasMic = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (hasMic) {
+                                        val file = voiceController.startRecording()
+                                        if (file != null) isRecordingVoice = true
+                                    } else {
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                }
+                            }
+                        )
+                    }
                 }
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     IconButton(
@@ -395,6 +518,7 @@ private fun CallControlButton(
     label: String,
     active: Boolean,
     activeColor: Color = BrandBlue,
+    testTag: String? = null,
     onClick: () -> Unit
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -404,11 +528,12 @@ private fun CallControlButton(
                 .size(48.dp)
                 .clip(CircleShape)
                 .background(if (active) activeColor else Color.White.copy(alpha = 0.14f))
+                .let { if (testTag != null) it.testTag(testTag) else it }
         ) {
-            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(21.dp))
         }
         Spacer(Modifier.height(3.dp))
-        Text(label, fontSize = 10.sp, color = Color.White.copy(alpha = 0.85f))
+        Text(label, fontSize = 9.5.sp, color = Color.White.copy(alpha = 0.85f))
     }
 }
 
@@ -417,22 +542,47 @@ private fun WebRtcVideoRenderer(
     videoTrack: VideoTrack,
     eglBase: EglBase,
     mirror: Boolean,
+    zOrderMediaOverlay: Boolean,
+    fitMode: Boolean,
     modifier: Modifier = Modifier
 ) {
+    var rendererRef by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
+
+    DisposableEffect(videoTrack, rendererRef) {
+        val view = rendererRef
+        if (view != null) {
+            runCatching { videoTrack.addSink(view) }
+        }
+        onDispose {
+            if (view != null) {
+                runCatching { videoTrack.removeSink(view) }
+            }
+        }
+    }
+
     AndroidView(
         factory = { ctx ->
             SurfaceViewRenderer(ctx).apply {
                 init(eglBase.eglBaseContext, null)
                 setEnableHardwareScaler(true)
+                setZOrderMediaOverlay(zOrderMediaOverlay)
+                setScalingType(
+                    if (fitMode) RendererCommon.ScalingType.SCALE_ASPECT_FIT
+                    else RendererCommon.ScalingType.SCALE_ASPECT_FILL
+                )
                 setMirror(mirror)
-                videoTrack.addSink(this)
+                rendererRef = this
             }
         },
         update = { view ->
             view.setMirror(mirror)
+            view.setScalingType(
+                if (fitMode) RendererCommon.ScalingType.SCALE_ASPECT_FIT
+                else RendererCommon.ScalingType.SCALE_ASPECT_FILL
+            )
         },
         onRelease = { view ->
-            runCatching { videoTrack.removeSink(view) }
+            rendererRef = null
             runCatching { view.release() }
         },
         modifier = modifier

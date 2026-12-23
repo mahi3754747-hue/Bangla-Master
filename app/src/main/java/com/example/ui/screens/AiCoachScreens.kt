@@ -34,10 +34,13 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MilitaryTech
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,9 +70,11 @@ import com.example.ui.AiChatBubble
 import com.example.ui.AiCoachPersona
 import com.example.ui.AiCoachViewModel
 import com.example.ui.AiGenState
+import com.example.ui.components.primeShimmerSweep
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandViolet
 import com.example.ui.theme.DisplayFontFamily
+import kotlinx.coroutines.delay
 
 private fun iconForPersona(persona: AiCoachPersona): ImageVector = when (persona) {
     AiCoachPersona.HEADSHOT_GUIDE -> Icons.Rounded.TrackChanges
@@ -135,6 +141,7 @@ fun AiHubScreen(
                     Row(
                         modifier = Modifier
                             .background(Brush.linearGradient(listOf(BrandBlue, BrandViolet)))
+                            .primeShimmerSweep(durationMillis = 2700, shimmerAlpha = 0.30f, cornerRadius = 20.dp)
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -366,17 +373,48 @@ fun AiChatScreen(
                     )
                 }
                 is AiGenState.Error -> item {
+                    var remaining by remember(st) { mutableIntStateOf(st.retryAfterSec.coerceAtLeast(0)) }
+                    LaunchedEffect(st) {
+                        while (remaining > 0) {
+                            delay(1000L)
+                            remaining--
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                     ) {
-                        Text(
-                            text = st.message,
-                            color = MaterialTheme.colorScheme.error,
-                            fontSize = 12.5.sp,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = st.message,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 12.5.sp
+                            )
+                            val canRetry = !st.isRateLimited || remaining <= 0
+                            Button(
+                                onClick = { aiViewModel.retryLastPrompt() },
+                                enabled = canRetry,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = persona.accentHex),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("ai_retry_button")
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (canRetry) "আবার চেষ্টা করুন" else "অপেক্ষা করুন (${remaining}s)",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
                 AiGenState.Idle -> Unit

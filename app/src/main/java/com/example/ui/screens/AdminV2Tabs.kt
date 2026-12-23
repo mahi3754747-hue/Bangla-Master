@@ -548,17 +548,39 @@ fun AdminBadgesAndPrizesTab(
                         AnimatedBadgeRow(badges = user.badges, compact = true)
                     }
                     Text("Tap to Award / Remove Animated Badge:", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        PlayerBadge.entries.forEach { b ->
-                            val selected = b.id in currentBadges
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    val next = if (selected) user.badges - b.id else user.badges + b.id
-                                    onAssignBadges(user, next)
-                                },
-                                label = { Text(b.shortLabel, fontSize = 11.sp) }
+                    com.example.data.BadgeCategory.entries.forEach { cat ->
+                        val catBadges = PlayerBadge.entries.filter { it.category == cat }
+                        if (catBadges.isNotEmpty()) {
+                            Text(
+                                text = cat.label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BrandGold,
+                                modifier = Modifier.padding(top = 4.dp)
                             )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                catBadges.forEach { b ->
+                                    val selected = b.id in currentBadges
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            val next = if (selected) user.badges - b.id else user.badges + b.id
+                                            onAssignBadges(user, next)
+                                        },
+                                        leadingIcon = {
+                                            com.example.ui.components.Pic2BadgeEmblem(
+                                                badge = b,
+                                                size = 18.dp,
+                                                withShimmer = selected
+                                            )
+                                        },
+                                        label = { Text(b.shortLabel, fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                                    )
+                                }
+                            }
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

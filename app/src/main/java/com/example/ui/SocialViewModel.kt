@@ -376,4 +376,64 @@ class SocialViewModel(
     fun setActiveCallEndedLocally() {
         _activeCallRoom.value = null
     }
+
+    /**
+     * Records & sends a quick voice note directly from inside an active WebRTC call
+     * into the corresponding Direct, Group, or Admin chat thread.
+     */
+    fun sendVoiceMessageForCall(
+        callRoom: CallRoomDoc,
+        me: UserProfile,
+        file: File,
+        durationSec: Long
+    ) {
+        viewModelScope.launch {
+            _isUploading.value = true
+            val conv: ActiveConversation? = when (callRoom.scope.uppercase()) {
+                "DIRECT" -> {
+                    val peerUid = callRoom.participantUids.firstOrNull { it.isNotBlank() && it != currentUserId }
+                        ?: callRoom.callerUid.takeIf { it.isNotBlank() && it != currentUserId }
+                    if (peerUid != null) {
+                        val peerName = if (callRoom.callerUid == peerUid) callRoom.callerName else callRoom.title
+                        ActiveConversation.Direct(
+                            chatId = SocialIds.pairId(currentUserId, peerUid),
+                            peerUid = peerUid,
+                            peerName = peerName,
+                            peerPhotoUrl = if (callRoom.callerUid == peerUid) callRoom.callerPhotoUrl else ""
+                        )
+                    } else null
+                }
+                "ADMIN" -> ActiveConversation.AdminRoom(
+                    roomId = SocialIds.ADMIN_HQ_ROOM_ID,
+                    roomTitle = callRoom.title.ifBlank { "Admin HQ" },
+                    participantUids = callRoom.participantUids,
+                    isHq = true
+                )
+                "GROUP" -> {
+                    val matched = groups.value.firstOrNull { it.name.equals(callRoom.title, ignoreCase = true) }
+                        ?: groups.value.firstOrNull { grp ->
+                            callRoom.participantUids.any { it != currentUserId && it in grp.memberUids }
+                        }
+                    matched?.let { ActiveConversation.Group(it) }
+                }
+                else -> _activeConversation.value
+            }
+            val targetConv = conv ?: _activeConversation.value
+            if (targetConv == null) {
+                _events.tryEmit("ভয়েস নোট পাঠানোর জন্য চ্যাট থ্রেড পাওয়া যায়নি।")
+                runCatching { file.delete() }
+                _isUploading.value = false
+                return@launch
+            }
+            val res = MediaStorageRepository.uploadVoiceFile(file, storageFolderFor(targetConv))
+            res.onSuccess { url ->
+                dispatchMessage(targetConv, me, "", "VOICE", url, file.name, file.length(), durationSec)
+                _events.tryEmit("কলের ভেতর থেকে ভয়েস নোট পাঠানো হয়েছে (${durationSec}s)!")
+            }.onFailure {
+                _events.tryEmit(it.message ?: "ভয়েস মেসেজ পাঠানো যায়নি।")
+            }
+            runCatching { file.delete() }
+            _isUploading.value = false
+        }
+    }
 }

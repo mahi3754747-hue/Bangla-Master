@@ -157,7 +157,7 @@ class SocialRepository(private val db: FirebaseFirestore) {
             "fromName" to me.ign.ifBlank { me.displayName.ifBlank { "Player" } }.take(60),
             "fromUsername" to me.username.take(30),
             "fromPhotoUrl" to me.photoUrl.take(250_000),
-            "fromBadges" to me.badges.take(12),
+            "fromBadges" to me.badges.take(25),
             "fromTitle" to me.equippedTitle.take(40),
             "toUid" to target.userId,
             "toName" to target.ign.ifBlank { target.displayName.ifBlank { "Player" } }.take(60),
@@ -188,7 +188,7 @@ class SocialRepository(private val db: FirebaseFirestore) {
             "ign" to req.fromName,
             "username" to req.fromUsername,
             "photoUrl" to req.fromPhotoUrl.take(250_000),
-            "badges" to req.fromBadges.take(12),
+            "badges" to req.fromBadges.take(25),
             "equippedTitle" to req.fromTitle.take(40),
             "addedAt" to FieldValue.serverTimestamp()
         ))
@@ -198,7 +198,7 @@ class SocialRepository(private val db: FirebaseFirestore) {
             "ign" to me.ign,
             "username" to me.username,
             "photoUrl" to me.photoUrl.take(250_000),
-            "badges" to me.badges.take(12),
+            "badges" to me.badges.take(25),
             "equippedTitle" to me.equippedTitle.take(40),
             "addedAt" to FieldValue.serverTimestamp()
         ))
@@ -702,7 +702,7 @@ class SocialRepository(private val db: FirebaseFirestore) {
         "senderUid" to uid,
         "senderName" to senderName,
         "senderPhotoUrl" to me.photoUrl.take(250_000),
-        "senderBadges" to me.badges.take(12),
+        "senderBadges" to me.badges.take(25),
         "senderTitle" to me.equippedTitle.take(40),
         "senderRole" to senderRole,
         "text" to buildMessagePreview(text, mediaType, fileName).take(1000),

@@ -85,6 +85,8 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             Log.d(TAG, lastAppCheckDiagnostic)
         } else {
             val siteKey = runCatching {
+                appContext.getString(R.string.recaptcha_site_key).takeIf { it.isNotBlank() }
+            }.getOrNull() ?: runCatching {
                 val resId = appContext.resources.getIdentifier(
                     RECAPTCHA_SITE_KEY_RES,
                     "string",

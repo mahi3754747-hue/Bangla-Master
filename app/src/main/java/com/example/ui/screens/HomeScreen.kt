@@ -63,6 +63,7 @@ import com.example.data.GameModeDoc
 import com.example.data.TournamentDoc
 import com.example.data.TutorialVideoItem
 import com.example.ui.components.ModeImage
+import com.example.ui.components.primeShimmerSweep
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandGold
 import com.example.ui.theme.BrandRed
@@ -262,7 +263,10 @@ fun HomeScreen(
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = Color(0xFFE53935),
-                                shadowElevation = 4.dp
+                                shadowElevation = 4.dp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .primeShimmerSweep(durationMillis = 2200, shimmerAlpha = 0.45f, cornerRadius = 999.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -499,6 +503,7 @@ private fun QuickFeatureCard(
         Row(
             modifier = Modifier
                 .background(brush)
+                .primeShimmerSweep(durationMillis = 2800, pauseFraction = 0.36f, shimmerAlpha = 0.34f, cornerRadius = 16.dp)
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

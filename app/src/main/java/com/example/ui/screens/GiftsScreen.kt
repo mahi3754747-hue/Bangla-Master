@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.FreeMatchTicketDoc
 import com.example.data.GiftBoxDoc
+import com.example.ui.components.primeShimmerSweep
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandGold
 import com.example.ui.theme.BrandPink
@@ -136,6 +137,7 @@ fun GiftsScreen(
                                     listOf(Color(0xFF4C1D95), BrandPink, Color(0xFFF59E0B))
                                 )
                             )
+                            .primeShimmerSweep(durationMillis = 2400, pauseFraction = 0.28f, shimmerAlpha = 0.36f, cornerRadius = 24.dp)
                             .padding(18.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

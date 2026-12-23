@@ -62,21 +62,17 @@ import com.example.data.TournamentCatalog
 import com.example.data.UserProfile
 import com.example.ui.components.formatBdt
 import com.example.ui.components.formatTimestamp
+import com.example.ui.components.primeGlowBorder
+import com.example.ui.components.primeShimmerSweep
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.BrandBlue
-import com.example.ui.theme.BrandViolet
 import com.example.ui.theme.BrandRed
-import com.example.ui.theme.DarkBorder
-import com.example.ui.theme.DarkCard
-import com.example.ui.theme.DarkShell
+import com.example.ui.theme.BrandViolet
 import com.example.ui.theme.DeepIndigo
 import com.example.ui.theme.EmeraldAction
 import com.example.ui.theme.SkyBlueTop
 import com.example.ui.theme.StatusLive
 import com.example.ui.theme.SunsetOrange
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 
 @Composable
 fun TopUpScreen(
@@ -99,7 +95,7 @@ fun TopUpScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkShell)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -132,6 +128,8 @@ fun TopUpScreen(
                                     listOf(DeepIndigo, Color(0xFF1E88E5))
                                 )
                             )
+                            .primeShimmerSweep(durationMillis = 2500, pauseFraction = 0.30f, shimmerAlpha = 0.32f, cornerRadius = 18.dp)
+                            .primeGlowBorder(borderWidth = 1.2.dp, cornerRadius = 18.dp)
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -211,7 +209,7 @@ fun TopUpScreen(
                     Text(
                         text = "Recent Top-Up Orders",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = TextPrimary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 items(topUpOrders.take(10), key = { it.id.ifBlank { "${it.packageName}_${it.playerUid}_${it.createdAt}" } }) { order ->
@@ -230,9 +228,9 @@ fun TopUpScreen(
                     }
 
                     Surface(
-                        color = DarkCard,
+                        color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, DarkBorder),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -245,14 +243,14 @@ fun TopUpScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(order.packageName, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                    Text(order.packageName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                                     Text(
                                         text = buildString {
                                             append("UID: ${order.playerUid} • ${order.method}")
                                             if (order.trxId.isNotBlank()) append(" (${order.trxId})")
                                             append(" • ${formatTimestamp(order.createdAt)}")
                                         },
-                                        color = TextMuted,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 11.sp
                                     )
                                 }
@@ -276,7 +274,7 @@ fun TopUpScreen(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = BrandViolet, modifier = Modifier.size(13.dp))
-                                    Text(order.aiNote, color = TextSecondary, fontSize = 11.sp)
+                                    Text(order.aiNote, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                 }
                             }
                         }
@@ -317,10 +315,21 @@ private fun TopUpPackageCard(
 ) {
     Surface(
         onClick = onClick,
-        color = DarkCard,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, if (pkg.badge != null) AmberGold.copy(alpha = 0.5f) else DarkBorder),
-        modifier = modifier.testTag("topup_pkg_${pkg.id}")
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (pkg.badge != null) AmberGold.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+        ),
+        modifier = modifier
+            .primeShimmerSweep(
+                durationMillis = if (pkg.badge != null) 2500 else 3800,
+                pauseFraction = if (pkg.badge != null) 0.35f else 0.60f,
+                shimmerAlpha = if (pkg.badge != null) 0.28f else 0.14f,
+                tint = if (pkg.badge != null) AmberGold else SkyBlueTop,
+                cornerRadius = 14.dp
+            )
+            .testTag("topup_pkg_${pkg.id}")
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -344,8 +353,8 @@ private fun TopUpPackageCard(
                     }
                 }
             }
-            Text(pkg.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
-            Text(pkg.bonusLabel, color = TextSecondary, fontSize = 11.sp, maxLines = 1)
+            Text(pkg.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+            Text(pkg.bonusLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(formatBdt(pkg.priceBdt.toLong()), color = AmberGold, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Spacer(Modifier.width(4.dp))
@@ -385,8 +394,8 @@ private fun TopUpOrderDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = DarkCard,
-        title = { Text(pkg.name, color = TextPrimary, fontWeight = FontWeight.Bold) },
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(pkg.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -403,8 +412,8 @@ private fun TopUpOrderDialog(
                             label = { Text(option, fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = BrandBlue.copy(alpha = 0.25f),
-                                selectedLabelColor = Color.White,
-                                labelColor = TextSecondary
+                                selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         )
                     }
@@ -484,7 +493,7 @@ private fun TopUpOrderDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("বাতিল", color = TextSecondary)
+                Text("বাতিল", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )
