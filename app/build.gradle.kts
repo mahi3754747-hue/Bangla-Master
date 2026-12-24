@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -20,6 +21,19 @@ android {
     versionName = "2.8"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val dotenvProps = Properties()
+    val dotenvFile = rootProject.file(".env")
+    if (dotenvFile.exists()) {
+      dotenvFile.inputStream().use { dotenvProps.load(it) }
+    }
+    val rupantorPayApiKey = (
+      dotenvProps.getProperty("RUPANTORPAY_API_KEY")?.takeIf { it.isNotBlank() }
+        ?: providers.gradleProperty("RUPANTORPAY_API_KEY").orNull?.takeIf { it.isNotBlank() }
+        ?: providers.environmentVariable("RUPANTORPAY_API_KEY").orNull?.takeIf { it.isNotBlank() }
+        ?: ""
+      ).trim().removeSurrounding("\"").replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "RUPANTORPAY_API_KEY", "\"$rupantorPayApiKey\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -80,6 +94,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("RUPANTORPAY_API_KEY")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

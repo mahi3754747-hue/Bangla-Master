@@ -201,8 +201,16 @@ jobs:
           echo "::add-mask::$KEY_PASS"
 
       - name: Build optimized Release APK
+        env:
+          RUPANTORPAY_API_KEY: ${{ secrets.RUPANTORPAY_API_KEY }}
         run: |
           chmod +x gradlew
+          if [ -n "${RUPANTORPAY_API_KEY:-}" ]; then
+            echo "::add-mask::$RUPANTORPAY_API_KEY"
+            echo "RupantorPay secret detected for this release build."
+          else
+            echo "::warning::RUPANTORPAY_API_KEY GitHub Secret is not set — building APK without direct RupantorPay key."
+          fi
           ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Sign APK (v1+v2+v3) and verify 16KB alignment
@@ -248,23 +256,21 @@ jobs:
           if [ "$MATCHED" = "true" ]; then
             echo "::notice::VERIFIED: Signed APK SHA-1 ($APK_SHA1_COLON) matches Firebase google-services.json! Size: $APK_SIZE"
             {
-              echo "Bangla Master v2.1 (Size: $APK_SIZE)"
+              echo "Bangla Master v2.8 (Size: $APK_SIZE)"
               echo ""
               echo "- Firebase SHA-1: VERIFIED ($APK_SHA1_COLON)"
-              echo "- Play Protect Fix: Removed Notification Listener + arm64/armv7 fast install APK"
-              echo "- Main Profile Overhaul: Direct Banner & Photo upload, Status, Bio, Stats & Player Search"
-              echo "- 5th CHAT Tab: Friends, Requests, 1-on-1 & Group Chat (Photo/Video/Voice/Documents & Spam Reports)"
-              echo "- Built-in WebRTC Audio/Video Calls & Screen Sharing + Separate Admins Room"
+              echo "- RupantorPay Auto-Gateway + Deep Link Auto-Verify (banglamaster://payment)"
+              echo "- Admin-controlled Rules + Bengali/English TTS + Animated Typing"
+              echo "- WebRTC Voice/Video Call, Screen Sharing & Voice Message Fixes"
               echo "- 16KB অ্যালাইনড + v1/v2/v3 সাইনড APK"
             } > release-notes.md
           else
             echo "::warning::Temporary signing key used (Size: $APK_SIZE). Add SHA-1 to Firebase Console or set RELEASE_KEYSTORE_BASE64 secret. APK SHA-1: $APK_SHA1_COLON"
             {
-              echo "Bangla Master v2.1 (Size: $APK_SIZE)"
+              echo "Bangla Master v2.8 (Size: $APK_SIZE)"
               echo ""
-              echo "- ৯০% ছোট ও অপ্টিমাইজড ইমেজে সুপার ফাস্ট ইন্সটল"
+              echo "- RupantorPay Auto-Gateway + Deep Link Auto-Verify (banglamaster://payment)"
               echo "- 16KB অ্যালাইনড + v1/v2/v3 সাইনড APK"
-              echo "- পুরো SHA-1 এখন অ্যাপের লগইন স্ক্রিনেও দেখা যাবে"
               echo ""
               echo "Firebase Status: Temporary signing key used (debug.keystore.base64 not synced to GitHub)."
               echo "APK SHA-1: $APK_SHA1_COLON"
@@ -284,7 +290,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: latest-apk
-          name: Bangla Master APK v2.1
+          name: Bangla Master APK v2.8
           body_path: release-notes.md
           files: Bangla-Master.apk
           make_latest: true
