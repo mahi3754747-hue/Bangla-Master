@@ -132,7 +132,7 @@ class V2Repository(private val db: FirebaseFirestore) {
         runCatching { auth.currentUser?.sendEmailVerification() }
     }
 
-    // --- Editable App Rules & Match Rules ---
+    // --- Editable App, Match, Room, Fair Play & Withdraw Rules ---
     fun observeRulesConfig(): Flow<RulesConfig> = flow {
         emitAll(
             db.collection("appConfig").document("rules")
@@ -143,7 +143,11 @@ class V2Repository(private val db: FirebaseFirestore) {
                         ?.let {
                             it.copy(
                                 appRules = it.appRules.ifEmpty { RulesConfig.defaultAppRules() },
-                                matchRules = it.matchRules.ifEmpty { RulesConfig.defaultMatchRules() }
+                                matchRules = it.matchRules.ifEmpty { RulesConfig.defaultMatchRules() },
+                                roomRules = it.roomRules.ifEmpty { RulesConfig.defaultRoomRules() },
+                                fairPlayRules = it.fairPlayRules.ifEmpty { RulesConfig.defaultFairPlayRules() },
+                                withdrawRules = it.withdrawRules.ifEmpty { RulesConfig.defaultWithdrawRules() },
+                                rulesVersion = it.rulesVersion.coerceAtLeast(1L)
                             )
                         } ?: RulesConfig()
                 }
@@ -151,18 +155,22 @@ class V2Repository(private val db: FirebaseFirestore) {
         )
     }
 
+    private fun sanitizeRules(list: List<AppRuleItem>): List<Map<String, String>> =
+        list.filter { it.title.isNotBlank() || it.body.isNotBlank() }
+            .take(30)
+            .map { mapOf("title" to it.title.trim().take(80), "body" to it.body.trim().take(500)) }
+
     suspend fun saveRulesConfig(config: RulesConfig): Result<Unit> = runCatching {
         requireAdmin()
-        val appPayload = config.appRules.filter { it.title.isNotBlank() || it.body.isNotBlank() }
-            .take(30)
-            .map { mapOf("title" to it.title.trim().take(80), "body" to it.body.trim().take(500)) }
-        val matchPayload = config.matchRules.filter { it.title.isNotBlank() || it.body.isNotBlank() }
-            .take(30)
-            .map { mapOf("title" to it.title.trim().take(80), "body" to it.body.trim().take(500)) }
+        val nextVersion = (config.rulesVersion.coerceAtLeast(1L) + 1L)
         db.collection("appConfig").document("rules").set(
             mapOf(
-                "appRules" to appPayload,
-                "matchRules" to matchPayload,
+                "appRules" to sanitizeRules(config.appRules),
+                "matchRules" to sanitizeRules(config.matchRules),
+                "roomRules" to sanitizeRules(config.roomRules),
+                "fairPlayRules" to sanitizeRules(config.fairPlayRules),
+                "withdrawRules" to sanitizeRules(config.withdrawRules),
+                "rulesVersion" to nextVersion,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         ).await()

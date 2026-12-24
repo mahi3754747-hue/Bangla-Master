@@ -41,6 +41,10 @@ data class AppRuleItem(
 data class RulesConfig(
     val appRules: List<AppRuleItem> = defaultAppRules(),
     val matchRules: List<AppRuleItem> = defaultMatchRules(),
+    val roomRules: List<AppRuleItem> = defaultRoomRules(),
+    val fairPlayRules: List<AppRuleItem> = defaultFairPlayRules(),
+    val withdrawRules: List<AppRuleItem> = defaultWithdrawRules(),
+    val rulesVersion: Long = 1L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     companion object {
@@ -57,6 +61,25 @@ data class RulesConfig(
             AppRuleItem("মোবাইল অনলি", "শুধুমাত্র মোবাইল প্লেয়াররা খেলতে পারবেন; পিসি/এমুলেটর সম্পূর্ণ নিষিদ্ধ।"),
             AppRuleItem("নো হ্যাক / নো টিমিং", "হ্যাক, প্যানেল বা Solo ম্যাচে টিমিং করলে পুরস্কার বাতিল ও ব্যান হবে।"),
             AppRuleItem("রুম আইডি শেয়ার নিষিদ্ধ", "বাইরের কাউকে Room ID ও Password দিলে পুরো স্কোয়াড বাতিল হবে।")
+        )
+
+        fun defaultRoomRules(): List<AppRuleItem> = listOf(
+            AppRuleItem("১. Room ID ও Password প্রকাশের সময়", "ম্যাচ শুরুর ১০–১৫ মিনিট আগে এখানে ও নোটিফিকেশনে Room ID এবং Password দেওয়া হবে।"),
+            AppRuleItem("২. নিজ নির্ধারিত স্লটে বসুন", "রেজিস্ট্রেশনের সময় পাওয়া Slot নম্বরেই বসতে হবে। অন্যের স্লটে বসলে কিক করা হবে ও রিফান্ড পাবেন না।"),
+            AppRuleItem("৩. রুম তথ্য শেয়ার করবেন না", "বাইরের কোনো প্লেয়ারকে Room ID বা Password শেয়ার করলে আপনার ও স্কোয়াডের অ্যাকাউন্ট ব্যান হবে।"),
+            AppRuleItem("৪. স্ক্রিনশট ও সঠিক তথ্য", "ম্যাচ চলাকালীন ও শেষে ফলাফলের স্ক্রিনশট সংরক্ষণ করুন এবং সঠিক In-Game Name ও UID দিয়ে জয়েন করুন।")
+        )
+
+        fun defaultFairPlayRules(): List<AppRuleItem> = listOf(
+            AppRuleItem("১. নো হ্যাক ও নো প্যানেল", "যেকোনো ধরনের হ্যাক, হেডশট প্যানেল, রেগএডিট বা থার্ড-পার্টি টুল ব্যবহার সম্পূর্ণ নিষিদ্ধ।"),
+            AppRuleItem("২. নো এমুলেটর ও নো টিমিং", "পিসি/এমুলেটর ব্যবহার অথবা Solo ম্যাচে অন্য প্লেয়ারের সাথে টিমিং করলে পুরস্কার বাতিল হবে।"),
+            AppRuleItem("৩. ভদ্র আচরণ", "রুম বা ইন-অ্যাপ চ্যাটে গালাগালি, স্প্যাম বা প্রতারণামূলক আচরণ করলে স্থায়ী ব্যান দেওয়া হবে।")
+        )
+
+        fun defaultWithdrawRules(): List<AppRuleItem> = listOf(
+            AppRuleItem("১. উইথড্র ব্যালেন্স", "শুধুমাত্র Winning Balance থেকে উইথড্র করা যাবে। Deposit ব্যালেন্স দিয়ে ম্যাচ খেলতে হবে।"),
+            AppRuleItem("২. সঠিক পেমেন্ট নাম্বার", "bKash, Nagad বা Rocket এর সঠিক পার্সোনাল নাম্বার দিন। ভুল নাম্বারে টাকা গেলে কর্তৃপক্ষ দায়ী থাকবে না।"),
+            AppRuleItem("৩. যাচাইয়ের সময়", "সাধারণত ১০ মিনিট থেকে ২৪ ঘণ্টার মধ্যে উইথড্র রিকোয়েস্ট যাচাই করে পেমেন্ট পাঠানো হয়।")
         )
     }
 }

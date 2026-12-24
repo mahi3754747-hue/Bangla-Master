@@ -86,6 +86,7 @@ import com.example.data.UserProfile
 import com.example.ui.ActiveConversation
 import com.example.ui.components.ModeImage
 import com.example.ui.components.PlayerIdentityLine
+import com.example.ui.components.animatedTypingGlow
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandGold
 import com.example.ui.theme.BrandRed
@@ -318,7 +319,14 @@ fun UnifiedConversationScreen(
                                                 playingMsgId = null
                                             } else {
                                                 playingMsgId = msg.id
-                                                voiceController.playUrl(msg.mediaUrl) { playingMsgId = null }
+                                                voiceController.playUrl(
+                                                    url = msg.mediaUrl,
+                                                    onFinished = { playingMsgId = null },
+                                                    onError = { errMsg ->
+                                                        playingMsgId = null
+                                                        onToast(errMsg)
+                                                    }
+                                                )
                                             }
                                         }
                                         .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -456,7 +464,15 @@ fun UnifiedConversationScreen(
                     placeholder = { Text(if (isRecording) "রেকর্ডিং চলছে..." else "মেসেজ লিখুন...", fontSize = 13.sp) },
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.weight(1f).testTag("conv_message_input")
+                    modifier = Modifier
+                        .weight(1f)
+                        .animatedTypingGlow(
+                            text = draft,
+                            accentColor = BrandBlue,
+                            secondaryColor = BrandTeal,
+                            cornerRadius = 24.dp
+                        )
+                        .testTag("conv_message_input")
                 )
 
                 Spacer(Modifier.width(6.dp))
@@ -482,6 +498,7 @@ fun UnifiedConversationScreen(
                                 val recorded = voiceController.stopRecording()
                                 isRecording = false
                                 if (recorded != null) onSendVoice(recorded.first, recorded.second)
+                                else onToast("রেকর্ডিং খুব ছোট ছিল — অন্তত ১ সেকেন্ড ধরে বলুন।")
                             } else {
                                 val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                                 if (ok) {

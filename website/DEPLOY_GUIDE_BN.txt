@@ -1,0 +1,27 @@
+Bangla Master ওয়েবসাইট লাইভ ও Google সার্চে আনার সহজ নিয়ম
+========================================================
+
+১. আপনার APK ডাউনলোড লিংক বসান:
+   - AI Studio থেকে আপনার Bangla Master APK ফাইলটি ডাউনলোড/এক্সপোর্ট করুন।
+   - APK ফাইলটি Firebase Console -> Storage (অথবা GitHub Releases)-এ আপলোড করে Download URL কপি করুন।
+   - website/config.js ফাইলটি খুলে apkDownloadUrl: "" এর ভেতরে লিংকটি পেস্ট করুন।
+   - চাইলে telegramUrl ও matches/topEarners তালিকাও ওখানেই বদলাতে পারবেন।
+
+২. ওয়েবসাইট ফ্রি লাইভ করুন (দুটি সহজ উপায়):
+   [উপায় A — সবচেয়ে সহজ (Netlify Drop)]:
+   - https://app.netlify.com/drop ওয়েবসাইটে যান।
+   - পুরো website ফোল্ডারটি টেনে ছেড়ে দিন।
+   - কয়েক সেকেন্ডেই আপনার লাইভ ওয়েবসাইট লিংক তৈরি হয়ে যাবে!
+
+   [উপায় B — Firebase Hosting (ফ্রি .web.app ডোমেইন)]:
+   - কম্পিউটারে Firebase CLI ইনস্টল করে website ফোল্ডারের ভেতরে গিয়ে চালান:
+     firebase login
+     firebase use gen-lang-client-0684432759
+     firebase deploy --only hosting
+   - আপনার সাইট লাইভ হবে: https://gen-lang-client-0684432759.web.app
+   - পরে চাইলে Firebase Hosting -> Add custom domain দিয়ে নিজের .com বা .top ডোমেইন যুক্ত করতে পারবেন।
+
+৩. Google ও যেকোনো ব্রাউজারে সার্চ দিলেই যাতে পাওয়া যায়:
+   - লাইভ হওয়ার পর Google Search Console (https://search.google.com/search-console)-এ আপনার ওয়েবসাইট লিংক যোগ করুন।
+   - sitemap.xml সাবমিট করুন (যেমন: https://gen-lang-client-0684432759.web.app/sitemap.xml)।
+   - কয়েক দিনের মধ্যে Google-এ "Bangla Master" সার্চ দিলেই আপনার সাইট দেখাতে শুরু করবে।

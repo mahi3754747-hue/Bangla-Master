@@ -55,7 +55,7 @@ class CallForegroundService : Service() {
         )
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.sym_call_outgoing)
+            .setSmallIcon(com.example.R.drawable.ic_stat_bm)
             .setContentTitle(title)
             .setContentText(
                 when {

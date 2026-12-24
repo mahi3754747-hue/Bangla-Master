@@ -137,14 +137,21 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val _pendingPaymentTxnId = MutableStateFlow<String?>(null)
+    private val pendingPaymentTxnId: StateFlow<String?> = _pendingPaymentTxnId.asStateFlow()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // STEP 1: Configure App Check with launch intent BEFORE Compose UI, ViewModels, or Firebase ops.
         configureAppCheck(this, intent)
+        capturePaymentDeepLink(intent)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(
@@ -163,11 +170,14 @@ class MainActivity : ComponentActivity() {
             val isDark by prefs.isDarkTheme.collectAsStateWithLifecycle(initialValue = false)
             val language by prefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.ENGLISH)
             val scope = rememberCoroutineScope()
+            val deepLinkTxnId by pendingPaymentTxnId.collectAsStateWithLifecycle()
 
             BanglaMasterTheme(darkTheme = isDark, language = language) {
                 BanglaMasterRoot(
                     isDark = isDark,
                     language = language,
+                    pendingPaymentTxnId = deepLinkTxnId,
+                    onConsumePaymentTxnId = { _pendingPaymentTxnId.value = null },
                     onSetDarkTheme = { enabled -> scope.launch { prefs.setDarkTheme(enabled) } },
                     onToggleLanguage = {
                         val next = if (language == AppLanguage.ENGLISH) AppLanguage.BANGLA else AppLanguage.ENGLISH
@@ -177,12 +187,32 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        capturePaymentDeepLink(intent)
+    }
+
+    private fun capturePaymentDeepLink(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme?.equals("banglamaster", ignoreCase = true) != true) return
+        if (data.host?.equals("payment", ignoreCase = true) != true) return
+        val candidate = listOf("transaction_id", "transactionId", "trx_id")
+            .firstNotNullOfOrNull { key -> data.getQueryParameter(key)?.trim()?.takeIf { it.isNotEmpty() } }
+            ?: return
+        if (Regex("^[A-Za-z0-9_-]{4,64}$").matches(candidate)) {
+            _pendingPaymentTxnId.value = candidate
+        }
+    }
 }
 
 @Composable
 private fun BanglaMasterRoot(
     isDark: Boolean,
     language: AppLanguage,
+    pendingPaymentTxnId: String?,
+    onConsumePaymentTxnId: () -> Unit,
     onSetDarkTheme: (Boolean) -> Unit,
     onToggleLanguage: () -> Unit
 ) {
@@ -202,6 +232,8 @@ private fun BanglaMasterRoot(
 
     FirebaseAuthGate(
         isDark = isDark,
+        pendingPaymentTxnId = pendingPaymentTxnId,
+        onConsumePaymentTxnId = onConsumePaymentTxnId,
         onSetDarkTheme = onSetDarkTheme,
         onToggleLanguage = onToggleLanguage
     )
@@ -210,6 +242,8 @@ private fun BanglaMasterRoot(
 @Composable
 private fun FirebaseAuthGate(
     isDark: Boolean,
+    pendingPaymentTxnId: String?,
+    onConsumePaymentTxnId: () -> Unit,
     onSetDarkTheme: (Boolean) -> Unit,
     onToggleLanguage: () -> Unit
 ) {
@@ -253,6 +287,8 @@ private fun FirebaseAuthGate(
                 currentUserId = user.uid,
                 currentUserEmail = user.email,
                 isDark = isDark,
+                pendingPaymentTxnId = pendingPaymentTxnId,
+                onConsumePaymentTxnId = onConsumePaymentTxnId,
                 onSetDarkTheme = onSetDarkTheme,
                 onToggleLanguage = onToggleLanguage
             )
@@ -265,6 +301,8 @@ private fun AuthenticatedArenaApp(
     currentUserId: String,
     currentUserEmail: String?,
     isDark: Boolean,
+    pendingPaymentTxnId: String?,
+    onConsumePaymentTxnId: () -> Unit,
     onSetDarkTheme: (Boolean) -> Unit,
     onToggleLanguage: () -> Unit
 ) {
@@ -599,6 +637,17 @@ private fun AuthenticatedArenaApp(
         return
     }
 
+    // Auto-verify RupantorPay deposit when returning via banglamaster://payment?transaction_id=...
+    LaunchedEffect(pendingPaymentTxnId, profile?.userId) {
+        val txnId = pendingPaymentTxnId?.trim().orEmpty()
+        if (txnId.isNotEmpty() && profile != null) {
+            onConsumePaymentTxnId()
+            viewModel.verifyRupantorPayDeposit(txnId, "AUTO_RETURN") {
+                viewModel.openSubScreen(SubScreen.History)
+            }
+        }
+    }
+
     // Sub-screen routing
     if (subScreen != SubScreen.None) {
         Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -622,11 +671,17 @@ private fun AuthenticatedArenaApp(
                     nagadEnabled = appSettings.nagadEnabled,
                     rocketEnabled = appSettings.rocketEnabled,
                     upayEnabled = appSettings.upayEnabled,
+                    gatewayBaseUrl = appSettings.gatewayApiUrl,
                     isBusy = isBusy,
                     onBack = { viewModel.openSubScreen(SubScreen.Wallet) },
                     onHelpClick = { viewModel.openSubScreen(SubScreen.SupportChat) },
                     onSubmitDeposit = { amount, method, invoiceId, senderNumber, trxId ->
                         viewModel.submitDeposit(amount, method, invoiceId, senderNumber, trxId) {
+                            viewModel.openSubScreen(SubScreen.History)
+                        }
+                    },
+                    onVerifyRupantorPay = { txnId, invoiceId ->
+                        viewModel.verifyRupantorPayDeposit(txnId, invoiceId) {
                             viewModel.openSubScreen(SubScreen.History)
                         }
                     },
@@ -857,7 +912,8 @@ private fun AuthenticatedArenaApp(
                     registrations = registrations,
                     onTournamentClick = { t -> viewModel.openSubScreen(SubScreen.MatchDetail(t)) },
                     onBack = viewModel::closeSubScreen,
-                    matchAutoDeleteMinutes = appSettings.matchAutoDeleteMinutes
+                    matchAutoDeleteMinutes = appSettings.matchAutoDeleteMinutes,
+                    rulesConfig = rulesConfig
                 )
                 is SubScreen.CategoryMatches -> CategoryMatchesScreen(
                     category = screen.category,
@@ -892,6 +948,7 @@ private fun AuthenticatedArenaApp(
                         onCopyMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                         roster = roster,
                         freeTickets = myFreeTickets,
+                        rulesConfig = rulesConfig,
                         onPlayerClick = { inspectedPlayer = it }
                     )
                 }

@@ -61,8 +61,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material3.OutlinedButton
 import com.example.R
+import com.example.data.RupantorPayClient
 import com.example.data.TournamentCatalog
+import com.example.ui.components.animatedTypingGlow
+import kotlinx.coroutines.launch
 import com.example.data.UserProfile
 import com.example.ui.theme.BkashPink
 import com.example.ui.theme.CardWhite
@@ -101,15 +111,22 @@ fun AddMoneyScreen(
     nagadEnabled: Boolean = true,
     rocketEnabled: Boolean = true,
     upayEnabled: Boolean = true,
+    gatewayBaseUrl: String = "",
     isBusy: Boolean,
     onBack: () -> Unit,
     onHelpClick: () -> Unit,
     onSubmitDeposit: (amount: Int, method: String, invoiceId: String, senderNumber: String, trxId: String) -> Unit,
+    onVerifyRupantorPay: (transactionId: String, invoiceId: String) -> Unit = { _, _ -> },
     onCopyMessage: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var step by remember { mutableIntStateOf(1) }
     var amountInput by remember { mutableStateOf("100") }
     var trxId by remember { mutableStateOf("") }
+    var rupantorTxnId by remember { mutableStateOf("") }
+    var rupantorPaymentUrl by remember { mutableStateOf<String?>(null) }
+    var isCreatingCheckout by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val invoiceId = remember { "INV${Random.nextInt(100000, 999999)}" }
     val clipboard = LocalClipboardManager.current
@@ -341,6 +358,183 @@ fun AddMoneyScreen(
                     }
                 }
                 2 -> {
+                    // Instant Online Gateway Card (RupantorPay)
+                    item {
+                        Surface(
+                            color = Color(0xFFECFDF5),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.5.dp, EmeraldAction.copy(alpha = 0.65f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(EmeraldAction),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Filled.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "RupantorPay ইনস্ট্যান্ট অটো পেমেন্ট",
+                                            color = LightTextPrimary,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 14.sp
+                                        )
+                                        Text(
+                                            text = "bKash / Nagad / Rocket • অটো ভেরিফাই (কোনো কম্পিউটার লাগবে না)",
+                                            color = LightTextSecondary,
+                                            fontSize = 11.5.sp
+                                        )
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        val existingUrl = rupantorPaymentUrl
+                                        if (!existingUrl.isNullOrBlank()) {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(existingUrl)))
+                                            }.onFailure {
+                                                onCopyMessage("ব্রাউজার খোলা যায়নি।")
+                                            }
+                                            return@Button
+                                        }
+                                        scope.launch {
+                                            isCreatingCheckout = true
+                                            errorMsg = null
+                                            RupantorPayClient.createCheckout(
+                                                fullname = profile?.displayName.orEmpty(),
+                                                email = profile?.email.orEmpty(),
+                                                amountBdt = parsedAmount,
+                                                userId = profile?.userId.orEmpty(),
+                                                invoiceId = invoiceId,
+                                                backendBaseUrl = gatewayBaseUrl.takeIf { it.startsWith("https://") }
+                                            ).onSuccess { session ->
+                                                rupantorPaymentUrl = session.paymentUrl
+                                                runCatching {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.paymentUrl)))
+                                                }.onFailure {
+                                                    onCopyMessage("পেমেন্ট পেজ খুলতে সমস্যা হয়েছে।")
+                                                }
+                                            }.onFailure { err ->
+                                                errorMsg = err.message ?: "RupantorPay চেকআউট তৈরি হয়নি।"
+                                                onCopyMessage(errorMsg.orEmpty())
+                                            }
+                                            isCreatingCheckout = false
+                                        }
+                                    },
+                                    enabled = !isCreatingCheckout && !isBusy,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = EmeraldAction,
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("rupantorpay_pay_now_btn")
+                                ) {
+                                    if (isCreatingCheckout) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("পেমেন্ট পেজ তৈরি হচ্ছে...", fontWeight = FontWeight.Bold)
+                                    } else {
+                                        Icon(Icons.Filled.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = if (rupantorPaymentUrl != null) "আবার পেমেন্ট পেজ খুলুন (৳$parsedAmount)"
+                                            else "RupantorPay দিয়ে ৳$parsedAmount পে করুন",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp
+                                        )
+                                    }
+                                }
+
+                                if (rupantorPaymentUrl != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = rupantorTxnId,
+                                            onValueChange = { rupantorTxnId = it.trim(); errorMsg = null },
+                                            label = { Text("RupantorPay Transaction ID") },
+                                            placeholder = { Text("যেমন: OVKPXW165414") },
+                                            singleLine = true,
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedTextColor = LightTextPrimary,
+                                                unfocusedTextColor = LightTextPrimary,
+                                                cursorColor = EmeraldAction,
+                                                focusedBorderColor = EmeraldAction,
+                                                unfocusedBorderColor = LightBorder,
+                                                focusedContainerColor = CardWhite,
+                                                unfocusedContainerColor = CardWhite
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .animatedTypingGlow(text = rupantorTxnId, accentColor = EmeraldAction, cornerRadius = 12.dp)
+                                                .testTag("rupantorpay_txn_input")
+                                        )
+                                        OutlinedButton(
+                                            onClick = {
+                                                val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                                if (clip.isNotBlank()) {
+                                                    rupantorTxnId = clip
+                                                    errorMsg = null
+                                                } else {
+                                                    onCopyMessage("ক্লিপবোর্ডে কোনো ID পাওয়া যায়নি।")
+                                                }
+                                            },
+                                            border = BorderStroke(1.dp, EmeraldAction),
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                            modifier = Modifier.height(52.dp).testTag("rupantorpay_paste_btn")
+                                        ) {
+                                            Text("পেস্ট", color = EmeraldAction, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (rupantorTxnId.length < 4) {
+                                                errorMsg = "পেমেন্ট শেষে পাওয়া RupantorPay Transaction ID টি লিখুন।"
+                                            } else {
+                                                errorMsg = null
+                                                onVerifyRupantorPay(rupantorTxnId, invoiceId)
+                                            }
+                                        },
+                                        enabled = !isBusy,
+                                        border = BorderStroke(1.5.dp, EmeraldAction),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("rupantorpay_verify_btn")
+                                    ) {
+                                        if (isBusy) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = EmeraldAction, strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = EmeraldAction, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("ভেরিফাই করে ওয়ালেটে যোগ করুন", color = EmeraldAction, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                if (errorMsg != null) {
+                                    Text(errorMsg.orEmpty(), color = StatusLive, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                    }
+
                     // Summary Card
                     item {
                         Surface(

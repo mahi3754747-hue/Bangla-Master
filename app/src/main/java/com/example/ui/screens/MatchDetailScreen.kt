@@ -50,6 +50,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -85,12 +86,16 @@ import androidx.compose.foundation.verticalScroll
 import com.example.data.FreeMatchTicketDoc
 import com.example.data.MatchRegistration
 import com.example.data.PublicLeaderboardDoc
+import com.example.data.RulesConfig
 import com.example.data.Tournament
 import com.example.data.UserProfile
 import com.example.ui.components.AnimatedMatchCountdown
+import com.example.ui.components.AnimatedRevealText
+import com.example.ui.components.AnimatedTypingCaption
 import com.example.ui.components.LivePulseBadge
 import com.example.ui.components.ModeImage
 import com.example.ui.components.PlayerIdentityLine
+import com.example.ui.components.animatedTypingGlow
 import com.example.ui.components.formatBdt
 import com.example.util.RulesTtsSpeaker
 import com.example.ui.theme.BgObsidian
@@ -117,6 +122,7 @@ fun MatchDetailScreen(
     onCopyMessage: (String) -> Unit,
     roster: List<MatchRegistration> = emptyList(),
     freeTickets: List<FreeMatchTicketDoc> = emptyList(),
+    rulesConfig: RulesConfig = RulesConfig(),
     onPlayerClick: (PublicLeaderboardDoc) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
@@ -125,8 +131,19 @@ fun MatchDetailScreen(
     var showJoinDialog by remember { mutableStateOf(false) }
     var isSpeakingRules by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val ttsSpeaker = remember(context) { RulesTtsSpeaker(context) }
+    val ttsSpeaker = remember(context) {
+        RulesTtsSpeaker(context) { speaking -> isSpeakingRules = speaking }
+    }
     DisposableEffect(ttsSpeaker) { onDispose { ttsSpeaker.shutdown() } }
+
+    val activeMatchRules = remember(rulesConfig.matchRules) {
+        rulesConfig.matchRules.filter { it.title.isNotBlank() || it.body.isNotBlank() }
+            .ifEmpty { RulesConfig.defaultMatchRules() }
+    }
+    val activeRoomRules = remember(rulesConfig.roomRules) {
+        rulesConfig.roomRules.filter { it.title.isNotBlank() || it.body.isNotBlank() }
+            .ifEmpty { RulesConfig.defaultRoomRules() }
+    }
 
     val tabs = listOf("Overview", "Prize", "Rules", "Players", "Room ID")
     val isJoined = registration != null
@@ -401,8 +418,7 @@ fun MatchDetailScreen(
                                             ttsSpeaker.stop()
                                             isSpeakingRules = false
                                         } else {
-                                            val text = tournament.rules.joinToString(". ")
-                                            isSpeakingRules = true
+                                            val text = activeMatchRules.joinToString(". ") { "${it.title}: ${it.body}" }
                                             ttsSpeaker.speak(text)
                                         }
                                     },
@@ -417,7 +433,7 @@ fun MatchDetailScreen(
                             }
                         }
                     }
-                    items(tournament.rules.withIndex().toList()) { (index, rule) ->
+                    items(activeMatchRules.withIndex().toList()) { (index, rule) ->
                         Surface(
                             color = SurfaceCard,
                             shape = RoundedCornerShape(14.dp),
@@ -428,14 +444,26 @@ fun MatchDetailScreen(
                                 Text(
                                     text = "${index + 1}.",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = EsportsEmerald
+                                    color = EsportsEmerald,
+                                    modifier = Modifier.width(24.dp)
                                 )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = rule,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextSecondary
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    if (rule.title.isNotBlank()) {
+                                        Text(
+                                            text = rule.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextPrimary
+                                        )
+                                    }
+                                    if (rule.body.isNotBlank()) {
+                                        Text(
+                                            text = rule.body,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -587,27 +615,31 @@ fun MatchDetailScreen(
                                         Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = EsportsEmerald)
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = "SLOT #${registration.slotNumber} CONFIRMED (${registration.ign})",
+                                            text = "স্লট #${registration.slotNumber} নিশ্চিত (${registration.ign})",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = EsportsEmerald
                                         )
                                     }
                                     CredentialCopyRow(
                                         label = "ROOM ID",
-                                        value = registration.roomId,
+                                        value = registration.roomId.ifBlank { "শীঘ্রই আসছে..." },
                                         accent = EsportsEmerald,
                                         onCopy = {
-                                            clipboard.setText(AnnotatedString(registration.roomId))
-                                            onCopyMessage("Room ID copied!")
+                                            if (registration.roomId.isNotBlank()) {
+                                                clipboard.setText(AnnotatedString(registration.roomId))
+                                                onCopyMessage("Room ID কপি হয়েছে!")
+                                            }
                                         }
                                     )
                                     CredentialCopyRow(
                                         label = "ROOM PASSWORD",
-                                        value = registration.roomPassword,
+                                        value = registration.roomPassword.ifBlank { "শীঘ্রই আসছে..." },
                                         accent = EsportsGold,
                                         onCopy = {
-                                            clipboard.setText(AnnotatedString(registration.roomPassword))
-                                            onCopyMessage("Password copied!")
+                                            if (registration.roomPassword.isNotBlank()) {
+                                                clipboard.setText(AnnotatedString(registration.roomPassword))
+                                                onCopyMessage("Password কপি হয়েছে!")
+                                            }
                                         }
                                     )
                                 }
@@ -627,13 +659,85 @@ fun MatchDetailScreen(
                                 ) {
                                     Icon(Icons.Filled.Lock, contentDescription = null, tint = EsportsGold, modifier = Modifier.size(44.dp))
                                     Spacer(Modifier.height(10.dp))
-                                    Text("Room ID Locked", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                                    Text("Room ID লক করা আছে", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        "Join this match to unlock your assigned Slot number, Room ID & Password.",
+                                        "আপনার নির্ধারিত স্লট নাম্বার, Room ID এবং Password দেখতে এই ম্যাচে জয়েন করুন।",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = TextSecondary
                                     )
+                                }
+                            }
+                        }
+                    }
+                    // Admin-controlled Room ID & Password Rules (with Speaker button)
+                    item {
+                        Surface(
+                            color = SurfaceCard,
+                            shape = RoundedCornerShape(14.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, EsportsGold.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Room ID ও Password নিয়মাবলী",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary
+                                )
+                                IconButton(
+                                    onClick = {
+                                        if (isSpeakingRules) {
+                                            ttsSpeaker.stop()
+                                        } else {
+                                            val text = activeRoomRules.joinToString(". ") { "${it.title}: ${it.body}" }
+                                            ttsSpeaker.speak(text)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("room_rules_tts_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSpeakingRules) Icons.Filled.StopCircle else Icons.Filled.VolumeUp,
+                                        contentDescription = "রুমের নিয়ম পড়ে শোনান",
+                                        tint = if (isSpeakingRules) EsportsGold else EsportsEmerald
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    items(activeRoomRules.withIndex().toList()) { (index, rule) ->
+                        Surface(
+                            color = SurfaceCard,
+                            shape = RoundedCornerShape(14.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = "${index + 1}.",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = EsportsGold,
+                                    modifier = Modifier.width(24.dp)
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    if (rule.title.isNotBlank()) {
+                                        Text(
+                                            text = rule.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextPrimary
+                                        )
+                                    }
+                                    if (rule.body.isNotBlank()) {
+                                        Text(
+                                            text = rule.body,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = TextSecondary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -783,7 +887,11 @@ private fun CredentialCopyRow(
     ) {
         Column {
             Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted)
-            Text(value, style = MaterialTheme.typography.headlineMedium, color = accent)
+            AnimatedRevealText(
+                text = value,
+                style = MaterialTheme.typography.headlineMedium,
+                color = accent
+            )
         }
         IconButton(onClick = onCopy) {
             Icon(Icons.Filled.ContentCopy, contentDescription = "Copy $label", tint = TextPrimary)
@@ -1032,6 +1140,23 @@ private fun JoinTournamentDialog(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            val joinFieldColors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = textDark,
+                                unfocusedTextColor = textDark,
+                                cursorColor = purple,
+                                focusedBorderColor = purple,
+                                unfocusedBorderColor = Color(0xFF94A3B8),
+                                focusedLabelColor = purple,
+                                unfocusedLabelColor = textSub,
+                                focusedContainerColor = cardWhite,
+                                unfocusedContainerColor = cardWhite
+                            )
+                            val joinChipColors = FilterChipDefaults.filterChipColors(
+                                containerColor = cardWhite,
+                                labelColor = textDark,
+                                selectedContainerColor = purple,
+                                selectedLabelColor = Color.White
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                                 allowedModes.forEach { mode ->
                                     val count = when (mode) { "DUO" -> 2; "SQUAD" -> 4; else -> 1 }
@@ -1039,10 +1164,7 @@ private fun JoinTournamentDialog(
                                         selected = selectedMode == mode,
                                         onClick = { selectedMode = mode; validationError = null },
                                         label = { Text("$mode ($count)", fontWeight = FontWeight.Bold) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = purple,
-                                            selectedLabelColor = Color.White
-                                        ),
+                                        colors = joinChipColors,
                                         modifier = Modifier.weight(1f).testTag("join_mode_${mode.lowercase()}")
                                     )
                                 }
@@ -1065,7 +1187,8 @@ private fun JoinTournamentDialog(
                                     FilterChip(
                                         selected = selectedTicketId == null,
                                         onClick = { selectedTicketId = null },
-                                        label = { Text("টাকা দিয়ে") }
+                                        label = { Text("টাকা দিয়ে") },
+                                        colors = joinChipColors
                                     )
                                     val firstTicket = usableTickets.first()
                                     FilterChip(
@@ -1074,6 +1197,8 @@ private fun JoinTournamentDialog(
                                         leadingIcon = { Icon(Icons.Filled.ConfirmationNumber, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                         label = { Text("Free Ticket (৳0)") },
                                         colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = cardWhite,
+                                            labelColor = textDark,
                                             selectedContainerColor = EsportsGold,
                                             selectedLabelColor = Color(0xFF1F1300)
                                         ),
@@ -1086,31 +1211,96 @@ private fun JoinTournamentDialog(
                                 value = ign,
                                 onValueChange = { ign = it; validationError = null },
                                 label = { Text("Player 1 In-Game Name (IGN)") },
+                                colors = joinFieldColors,
+                                shape = RoundedCornerShape(12.dp),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("join_ign_input")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animatedTypingGlow(text = ign, accentColor = purple, secondaryColor = Color(0xFF06B6D4), cornerRadius = 12.dp)
+                                    .testTag("join_ign_input")
                             )
+                            AnimatedTypingCaption(text = ign, label = "IGN", accentColor = purple)
+
                             OutlinedTextField(
                                 value = ffUid,
                                 onValueChange = { ffUid = it.filter { ch -> ch.isDigit() }; validationError = null },
                                 label = { Text("Player 1 Free Fire UID") },
+                                colors = joinFieldColors,
+                                shape = RoundedCornerShape(12.dp),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("join_uid_input")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animatedTypingGlow(text = ffUid, accentColor = purple, secondaryColor = Color(0xFF06B6D4), cornerRadius = 12.dp)
+                                    .testTag("join_uid_input")
                             )
+                            AnimatedTypingCaption(text = ffUid, label = "UID", accentColor = purple)
+
                             if (requiredTeammates >= 1) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(value = p2Ign, onValueChange = { p2Ign = it; validationError = null }, label = { Text("IGN 2") }, singleLine = true, modifier = Modifier.weight(1f))
-                                    OutlinedTextField(value = p2Uid, onValueChange = { p2Uid = it.filter { ch -> ch.isDigit() }; validationError = null }, label = { Text("UID 2") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                                    OutlinedTextField(
+                                        value = p2Ign,
+                                        onValueChange = { p2Ign = it; validationError = null },
+                                        label = { Text("IGN 2") },
+                                        colors = joinFieldColors,
+                                        shape = RoundedCornerShape(12.dp),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).animatedTypingGlow(text = p2Ign, accentColor = purple, cornerRadius = 12.dp)
+                                    )
+                                    OutlinedTextField(
+                                        value = p2Uid,
+                                        onValueChange = { p2Uid = it.filter { ch -> ch.isDigit() }; validationError = null },
+                                        label = { Text("UID 2") },
+                                        colors = joinFieldColors,
+                                        shape = RoundedCornerShape(12.dp),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).animatedTypingGlow(text = p2Uid, accentColor = purple, cornerRadius = 12.dp)
+                                    )
                                 }
                             }
                             if (requiredTeammates >= 3) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(value = p3Ign, onValueChange = { p3Ign = it; validationError = null }, label = { Text("IGN 3") }, singleLine = true, modifier = Modifier.weight(1f))
-                                    OutlinedTextField(value = p3Uid, onValueChange = { p3Uid = it.filter { ch -> ch.isDigit() }; validationError = null }, label = { Text("UID 3") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                                    OutlinedTextField(
+                                        value = p3Ign,
+                                        onValueChange = { p3Ign = it; validationError = null },
+                                        label = { Text("IGN 3") },
+                                        colors = joinFieldColors,
+                                        shape = RoundedCornerShape(12.dp),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).animatedTypingGlow(text = p3Ign, accentColor = purple, cornerRadius = 12.dp)
+                                    )
+                                    OutlinedTextField(
+                                        value = p3Uid,
+                                        onValueChange = { p3Uid = it.filter { ch -> ch.isDigit() }; validationError = null },
+                                        label = { Text("UID 3") },
+                                        colors = joinFieldColors,
+                                        shape = RoundedCornerShape(12.dp),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).animatedTypingGlow(text = p3Uid, accentColor = purple, cornerRadius = 12.dp)
+                                    )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(value = p4Ign, onValueChange = { p4Ign = it; validationError = null }, label = { Text("IGN 4") }, singleLine = true, modifier = Modifier.weight(1f))
-                                    OutlinedTextField(value = p4Uid, onValueChange = { p4Uid = it.filter { ch -> ch.isDigit() }; validationError = null }, label = { Text("UID 4") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                                    OutlinedTextField(
+                                        value = p4Ign,
+                                        onValueChange = { p4Ign = it; validationError = null },
+                                        label = { Text("IGN 4") },
+                                        colors = joinFieldColors,
+                                        shape = RoundedCornerShape(12.dp),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).animatedTypingGlow(text = p4Ign, accentColor = purple, cornerRadius = 12.dp)
+                                    )
+                                    OutlinedTextField(
+                                        value = p4Uid,
+                                        onValueChange = { p4Uid = it.filter { ch -> ch.isDigit() }; validationError = null },
+                                        label = { Text("UID 4") },
+                                        colors = joinFieldColors,
+                                        shape = RoundedCornerShape(12.dp),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).animatedTypingGlow(text = p4Uid, accentColor = purple, cornerRadius = 12.dp)
+                                    )
                                 }
                             }
                             if (validationError != null) {

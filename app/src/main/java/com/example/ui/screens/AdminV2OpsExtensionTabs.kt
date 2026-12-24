@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -127,6 +128,27 @@ fun AdminBannerAndRulesTab(
     val matchRulesDraft = remember(currentRules.matchRules) {
         mutableStateListOf<AppRuleItem>().apply { addAll(currentRules.matchRules.ifEmpty { RulesConfig.defaultMatchRules() }) }
     }
+    val roomRulesDraft = remember(currentRules.roomRules) {
+        mutableStateListOf<AppRuleItem>().apply { addAll(currentRules.roomRules.ifEmpty { RulesConfig.defaultRoomRules() }) }
+    }
+    val fairPlayRulesDraft = remember(currentRules.fairPlayRules) {
+        mutableStateListOf<AppRuleItem>().apply { addAll(currentRules.fairPlayRules.ifEmpty { RulesConfig.defaultFairPlayRules() }) }
+    }
+    val withdrawRulesDraft = remember(currentRules.withdrawRules) {
+        mutableStateListOf<AppRuleItem>().apply { addAll(currentRules.withdrawRules.ifEmpty { RulesConfig.defaultWithdrawRules() }) }
+    }
+
+    fun saveAllDrafts() {
+        onSaveRules(
+            currentRules.copy(
+                appRules = appRulesDraft.toList(),
+                matchRules = matchRulesDraft.toList(),
+                roomRules = roomRulesDraft.toList(),
+                fairPlayRules = fairPlayRulesDraft.toList(),
+                withdrawRules = withdrawRulesDraft.toList()
+            )
+        )
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(14.dp),
@@ -204,18 +226,89 @@ fun AdminBannerAndRulesTab(
         }
 
         item {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = BrandTeal.copy(alpha = 0.12f),
+                modifier = Modifier.fillMaxWidth().border(1.dp, BrandTeal.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("সব রুলস কন্ট্রোল সেন্টার (v${currentRules.rulesVersion})", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = BrandTeal)
+                        Text("নিচের যেকোনো রুলস পরিবর্তন করে সেভ করলেই অ্যাপ, ম্যাচ ও Room ID পেজে সাথে সাথে আপডেট হবে।", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = { saveAllDrafts() },
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                        modifier = Modifier.height(48.dp).testTag("admin_save_all_rules_top")
+                    ) {
+                        Text("সব সেভ", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        item {
             RulesListEditorCard(
-                header = "অ্যাপের নিয়মাবলী (App Rules • স্পিকার পড়বে)",
+                header = "১. অ্যাপের নিয়মাবলী (লগইন স্ক্রিন • স্পিকার পড়বে)",
                 rules = appRulesDraft,
-                onSave = { onSaveRules(currentRules.copy(appRules = appRulesDraft.toList())) }
+                onResetDefaults = {
+                    appRulesDraft.clear()
+                    appRulesDraft.addAll(RulesConfig.defaultAppRules())
+                },
+                onSave = { saveAllDrafts() }
             )
         }
 
         item {
             RulesListEditorCard(
-                header = "ম্যাচের নিয়মাবলী (Match Rules)",
+                header = "২. ম্যাচের নিয়মাবলী (Match Rules)",
                 rules = matchRulesDraft,
-                onSave = { onSaveRules(currentRules.copy(matchRules = matchRulesDraft.toList())) }
+                onResetDefaults = {
+                    matchRulesDraft.clear()
+                    matchRulesDraft.addAll(RulesConfig.defaultMatchRules())
+                },
+                onSave = { saveAllDrafts() }
+            )
+        }
+
+        item {
+            RulesListEditorCard(
+                header = "৩. Room ID ও Password নিয়মাবলী (স্পিকারসহ)",
+                rules = roomRulesDraft,
+                onResetDefaults = {
+                    roomRulesDraft.clear()
+                    roomRulesDraft.addAll(RulesConfig.defaultRoomRules())
+                },
+                onSave = { saveAllDrafts() }
+            )
+        }
+
+        item {
+            RulesListEditorCard(
+                header = "৪. ফেয়ার প্লে নিয়মাবলী (Fair Play)",
+                rules = fairPlayRulesDraft,
+                onResetDefaults = {
+                    fairPlayRulesDraft.clear()
+                    fairPlayRulesDraft.addAll(RulesConfig.defaultFairPlayRules())
+                },
+                onSave = { saveAllDrafts() }
+            )
+        }
+
+        item {
+            RulesListEditorCard(
+                header = "৫. উইথড্র ও পেমেন্ট নিয়মাবলী (Withdraw Rules)",
+                rules = withdrawRulesDraft,
+                onResetDefaults = {
+                    withdrawRulesDraft.clear()
+                    withdrawRulesDraft.addAll(RulesConfig.defaultWithdrawRules())
+                },
+                onSave = { saveAllDrafts() }
             )
         }
     }
@@ -225,6 +318,7 @@ fun AdminBannerAndRulesTab(
 private fun RulesListEditorCard(
     header: String,
     rules: MutableList<AppRuleItem>,
+    onResetDefaults: () -> Unit,
     onSave: () -> Unit
 ) {
     Surface(
@@ -233,10 +327,19 @@ private fun RulesListEditorCard(
         modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Gavel, contentDescription = null, tint = BrandTeal)
-                Spacer(Modifier.width(6.dp))
-                Text(header, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Gavel, contentDescription = null, tint = BrandTeal)
+                    Spacer(Modifier.width(6.dp))
+                    Text(header, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+                TextButton(onClick = onResetDefaults) {
+                    Text("ডিফল্ট", fontSize = 12.sp, color = BrandBlue)
+                }
             }
             rules.forEachIndexed { idx, item ->
                 Column(
@@ -262,7 +365,7 @@ private fun RulesListEditorCard(
                         value = item.body,
                         onValueChange = { rules[idx] = item.copy(body = it) },
                         label = { Text("বিস্তারিত") },
-                        maxLines = 3,
+                        maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

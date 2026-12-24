@@ -290,6 +290,10 @@ service cloud.firestore {
           (docId == 'rules' &&
             incoming().appRules is list && incoming().appRules.size() <= 30 &&
             incoming().matchRules is list && incoming().matchRules.size() <= 30 &&
+            (!('roomRules' in incoming()) || (incoming().roomRules is list && incoming().roomRules.size() <= 30)) &&
+            (!('fairPlayRules' in incoming()) || (incoming().fairPlayRules is list && incoming().fairPlayRules.size() <= 30)) &&
+            (!('withdrawRules' in incoming()) || (incoming().withdrawRules is list && incoming().withdrawRules.size() <= 30)) &&
+            (!('rulesVersion' in incoming()) || (incoming().rulesVersion is int && incoming().rulesVersion >= 1 && incoming().rulesVersion <= 1000000)) &&
             isValidTimestamp(incoming().updatedAt))
         );
       allow delete: if false;
@@ -903,6 +907,21 @@ service cloud.firestore {
         allow get, list: if isOwner(userId) || isAdmin();
         allow create, update, delete: if isOwner(userId) || (isSignedIn() && request.auth.uid == friendUid) || isAdmin();
       }
+    }
+
+    // --- Global one-time claim lock for RupantorPay transaction IDs (prevents double-credit & replay) ---
+    match /rupantorpayClaims/{claimId} {
+      allow get: if isSignedIn() && isValidId(claimId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(claimId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().amountBdt is int && incoming().amountBdt >= 10 && incoming().amountBdt <= 50000 &&
+        incoming().transactionId is string && incoming().transactionId.size() >= 4 && incoming().transactionId.size() <= 64 &&
+        isValidTimestamp(incoming().claimedAt);
+      allow update, delete: if false;
+    }
+    match /rupantorpaySessions/{sessionId} {
+      allow read, write: if false;
     }
   }
 }

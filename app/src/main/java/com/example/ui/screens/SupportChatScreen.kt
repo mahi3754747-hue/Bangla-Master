@@ -73,6 +73,7 @@ import androidx.core.content.ContextCompat
 import com.example.data.MediaStorageRepository
 import com.example.data.SupportMessage
 import com.example.ui.components.ModeImage
+import com.example.ui.components.animatedTypingGlow
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandRed
 import com.example.ui.theme.BrandTeal
@@ -317,9 +318,14 @@ fun SupportChatScreen(
                                                     playingUrl = null
                                                 } else {
                                                     playingUrl = msg.mediaUrl
-                                                    voiceController.playUrl(msg.mediaUrl) {
-                                                        playingUrl = null
-                                                    }
+                                                    voiceController.playUrl(
+                                                        url = msg.mediaUrl,
+                                                        onFinished = { playingUrl = null },
+                                                        onError = { errMsg ->
+                                                            playingUrl = null
+                                                            onToast(errMsg)
+                                                        }
+                                                    )
                                                 }
                                             }
                                             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -403,6 +409,12 @@ fun SupportChatScreen(
                     enabled = !isRecording,
                     modifier = Modifier
                         .weight(1f)
+                        .animatedTypingGlow(
+                            text = draft,
+                            accentColor = BrandBlue,
+                            secondaryColor = BrandTeal,
+                            cornerRadius = 24.dp
+                        )
                         .testTag("support_chat_input")
                 )
                 Spacer(Modifier.width(6.dp))

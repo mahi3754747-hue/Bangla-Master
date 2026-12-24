@@ -656,6 +656,43 @@ class BanglaMasterViewModel(
         }
     }
 
+    fun verifyRupantorPayDeposit(
+        transactionId: String,
+        invoiceId: String,
+        onSuccess: () -> Unit
+    ) {
+        val profile = (profileState.value as? UiState.Success)?.data
+        val gatewayBase = appSettings.value.gatewayApiUrl.trim().takeIf { it.startsWith("https://") }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val verifiedResult = com.example.data.RupantorPayClient.verifyPayment(
+                transactionId = transactionId,
+                invoiceId = invoiceId,
+                backendBaseUrl = gatewayBase
+            )
+            if (verifiedResult.isFailure) {
+                _isBusy.value = false
+                _events.tryEmit(verifiedResult.exceptionOrNull()?.message ?: "RupantorPay যাচাই ব্যর্থ হয়েছে।")
+                return@launch
+            }
+            val verified = verifiedResult.getOrThrow()
+            if (verified.alreadyCreditedByServer) {
+                _isBusy.value = false
+                _events.tryEmit("RupantorPay পেমেন্ট সফল! ৳${verified.amountBdt} আপনার ওয়ালেটে যোগ হয়েছে।")
+                onSuccess()
+                return@launch
+            }
+            val creditResult = repository.creditRupantorPayDeposit(verified, invoiceId, profile)
+            _isBusy.value = false
+            creditResult.onSuccess { creditedAmount ->
+                _events.tryEmit("RupantorPay পেমেন্ট সফল! ৳$creditedAmount আপনার ওয়ালেটে যোগ হয়েছে।")
+                onSuccess()
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "ওয়ালেটে টাকা যোগ করতে সমস্যা হয়েছে।")
+            }
+        }
+    }
+
     fun submitWithdraw(
         amount: Int,
         method: String,

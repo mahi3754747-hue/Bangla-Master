@@ -151,8 +151,9 @@ class WebRtcCallEngine(
                 .createInitializationOptions()
         )
         val adm = JavaAudioDeviceModule.builder(context.applicationContext)
-            .setUseHardwareAcousticEchoCanceler(true)
-            .setUseHardwareNoiseSuppressor(true)
+            // Software AEC/NS avoids silent-PCM mic bugs present in several budget Android OEM firmwares.
+            .setUseHardwareAcousticEchoCanceler(false)
+            .setUseHardwareNoiseSuppressor(false)
             .setAudioRecordErrorCallback(object : JavaAudioDeviceModule.AudioRecordErrorCallback {
                 override fun onWebRtcAudioRecordInitError(errorMessage: String?) {
                     Log.e(tag, "AudioRecord init error: $errorMessage")
@@ -198,10 +199,12 @@ class WebRtcCallEngine(
             mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
         }
+        adm.setMicrophoneMute(false)
+        adm.setSpeakerMute(false)
         localAudioSource = f.createAudioSource(audioConstraints)
         localAudioTrack = f.createAudioTrack("bm_audio_$myUid", localAudioSource)?.apply {
             setEnabled(true)
-            setVolume(1.0)
+            setVolume(1.5)
         }
 
         if (isVideoCall) {
@@ -263,7 +266,14 @@ class WebRtcCallEngine(
                 val helper = SurfaceTextureHelper.create("bm_screen_thread", eglBase.eglBaseContext)
                 val sSource = screenVideoSource ?: f.createVideoSource(true).also { screenVideoSource = it }
                 capturer.initialize(helper, context.applicationContext, sSource.capturerObserver)
-                capturer.startCapture(720, 1280, 15)
+                val metrics = context.resources.displayMetrics
+                val rawW = metrics.widthPixels.coerceAtLeast(360)
+                val rawH = metrics.heightPixels.coerceAtLeast(640)
+                val maxEdge = 720f
+                val scale = (maxEdge / maxOf(rawW, rawH).toFloat()).coerceAtMost(1f)
+                val captureW = ((rawW * scale).toInt() / 2 * 2).coerceAtLeast(360)
+                val captureH = ((rawH * scale).toInt() / 2 * 2).coerceAtLeast(480)
+                capturer.startCapture(captureW, captureH, 15)
                 screenCapturer = capturer
                 surfaceTextureHelper = helper
 
@@ -304,22 +314,23 @@ class WebRtcCallEngine(
     }
 
     private fun attachOrReplaceVideoTrack(track: VideoTrack, renegotiate: Boolean) {
-        var addedNewSender = false
         peerConnections.forEach { (peerUid, pc) ->
             val existingSender = videoSenders[peerUid]
+            var needsOffer = false
             if (existingSender != null) {
-                runCatching { existingSender.setTrack(track, true) }
+                runCatching {
+                    existingSender.setTrack(track, true)
+                    needsOffer = renegotiate
+                }
             } else {
                 val created = runCatching { pc.addTrack(track, listOf("bm_stream_$myUid")) }.getOrNull()
                 if (created != null) {
                     videoSenders[peerUid] = created
-                    addedNewSender = true
+                    needsOffer = renegotiate
                 }
             }
-            if (renegotiate && addedNewSender) {
-                if (pc.signalingState() == PeerConnection.SignalingState.STABLE) {
-                    createAndSendOffer(peerUid, pc)
-                }
+            if (needsOffer && pc.signalingState() == PeerConnection.SignalingState.STABLE) {
+                createAndSendOffer(peerUid, pc)
             }
         }
     }
@@ -328,6 +339,8 @@ class WebRtcCallEngine(
         val next = !_isMuted.value
         _isMuted.value = next
         localAudioTrack?.setEnabled(!next)
+        audioDeviceModule?.setMicrophoneMute(next)
+        runCatching { audioManager?.isMicrophoneMute = next }
     }
 
     fun toggleSpeaker() {
@@ -384,6 +397,16 @@ class WebRtcCallEngine(
         val mgr = audioManager ?: return
         runCatching {
             mgr.mode = AudioManager.MODE_IN_COMMUNICATION
+            mgr.isMicrophoneMute = _isMuted.value
+            val maxVol = mgr.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+            val curVol = mgr.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
+            if (maxVol > 0 && curVol == 0) {
+                mgr.setStreamVolume(
+                    AudioManager.STREAM_VOICE_CALL,
+                    (maxVol * 0.7f).toInt().coerceAtLeast(1),
+                    0
+                )
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val devices = mgr.availableCommunicationDevices
                 val preferred = if (speaker) {
@@ -401,6 +424,8 @@ class WebRtcCallEngine(
             }
             @Suppress("DEPRECATION")
             mgr.isSpeakerphoneOn = speaker
+            audioDeviceModule?.setSpeakerMute(false)
+            audioDeviceModule?.setMicrophoneMute(_isMuted.value)
         }.onFailure { Log.w(tag, "Audio routing failed", it) }
     }
 
@@ -414,7 +439,7 @@ class WebRtcCallEngine(
             }
             is AudioTrack -> {
                 track.setEnabled(true)
-                track.setVolume(1.0)
+                track.setVolume(2.0)
                 remoteAudioTracks[peerUid] = track
             }
         }
@@ -452,10 +477,15 @@ class WebRtcCallEngine(
                     when (state) {
                         PeerConnection.IceConnectionState.CONNECTED,
                         PeerConnection.IceConnectionState.COMPLETED -> {
+                            configureAudio(_isSpeakerOn.value)
+                            remoteAudioTracks.values.forEach {
+                                it.setEnabled(true)
+                                it.setVolume(2.0)
+                            }
                             _connectionLabel.value = if (_isScreenSharing.value) "স্ক্রিন শেয়ারিং চলছে" else "সংযুক্ত ✓"
                         }
                         PeerConnection.IceConnectionState.DISCONNECTED -> _connectionLabel.value = "পুনঃসংযোগ হচ্ছে..."
-                        PeerConnection.IceConnectionState.FAILED -> _connectionLabel.value = "নেটওয়ার্ক সমস্যা (STUN)"
+                        PeerConnection.IceConnectionState.FAILED -> _connectionLabel.value = "নেটওয়ার্ক সমস্যা (WiFi/ডেটা পরিবর্তন করুন)"
                         else -> Unit
                     }
                 }
@@ -495,8 +525,14 @@ class WebRtcCallEngine(
         }
         pc.createOffer(object : SimpleSdpObserver() {
             override fun onCreateSuccess(desc: SessionDescription) {
-                pc.setLocalDescription(SimpleSdpObserver(), desc)
-                scope.launch { socialRepo.writeOffer(callId, myUid, peerUid, desc.description) }
+                pc.setLocalDescription(object : SimpleSdpObserver() {
+                    override fun onSetSuccess() {
+                        scope.launch { socialRepo.writeOffer(callId, myUid, peerUid, desc.description) }
+                    }
+                    override fun onSetFailure(error: String?) {
+                        Log.e(tag, "setLocalDescription(OFFER) failed for $peerUid: $error")
+                    }
+                }, desc)
             }
             override fun onCreateFailure(error: String?) {
                 Log.e(tag, "createOffer failed for $peerUid: $error")
@@ -523,8 +559,14 @@ class WebRtcCallEngine(
                                 }
                                 pc.createAnswer(object : SimpleSdpObserver() {
                                     override fun onCreateSuccess(answer: SessionDescription) {
-                                        pc.setLocalDescription(SimpleSdpObserver(), answer)
-                                        scope.launch { socialRepo.writeAnswer(callId, myUid, fromUid, answer.description) }
+                                        pc.setLocalDescription(object : SimpleSdpObserver() {
+                                            override fun onSetSuccess() {
+                                                scope.launch { socialRepo.writeAnswer(callId, myUid, fromUid, answer.description) }
+                                            }
+                                            override fun onSetFailure(error: String?) {
+                                                Log.e(tag, "setLocalDescription(ANSWER) failed for $fromUid: $error")
+                                            }
+                                        }, answer)
                                     }
                                     override fun onCreateFailure(error: String?) {
                                         Log.e(tag, "createAnswer failed for $fromUid: $error")

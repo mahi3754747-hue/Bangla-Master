@@ -10,11 +10,17 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Base64
+import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -208,14 +214,26 @@ object RoomNotificationHelper {
 }
 
 /**
- * Lifecycle-safe Android TextToSpeech speaker used for App Rules & Match Rules voice read-aloud.
+ * Lifecycle-safe Android TextToSpeech speaker used for App Rules, Match Rules & Room Rules read-aloud.
+ * Queues speech if tapped before TTS engine finishes initializing and marshals callbacks to the main thread.
  */
-class RulesTtsSpeaker(context: Context, private val onSpeakingChanged: (Boolean) -> Unit = {}) {
+class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean) -> Unit = {}) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val appContext = context.applicationContext
     private var tts: TextToSpeech? = null
     private var ready = false
+    private var pendingText: String? = null
+
+    private fun notifySpeaking(speaking: Boolean) {
+        mainHandler.post { onSpeakingChanged(speaking) }
+    }
+
+    fun setOnSpeakingChangedListener(listener: (Boolean) -> Unit) {
+        onSpeakingChanged = listener
+    }
 
     init {
-        tts = TextToSpeech(context.applicationContext) { status ->
+        tts = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 val bd = Locale("bn", "BD")
                 val res = tts?.setLanguage(bd)
@@ -226,101 +244,190 @@ class RulesTtsSpeaker(context: Context, private val onSpeakingChanged: (Boolean)
                         tts?.language = Locale.US
                     }
                 }
-                tts?.setSpeechRate(0.95f)
+                tts?.setSpeechRate(0.92f)
+                tts?.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) { onSpeakingChanged(true) }
-                    override fun onDone(utteranceId: String?) { onSpeakingChanged(false) }
+                    override fun onStart(utteranceId: String?) { notifySpeaking(true) }
+                    override fun onDone(utteranceId: String?) { notifySpeaking(false) }
                     @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { onSpeakingChanged(false) }
+                    override fun onError(utteranceId: String?) { notifySpeaking(false) }
                 })
                 ready = true
+                val queued = pendingText
+                pendingText = null
+                if (!queued.isNullOrBlank()) {
+                    mainHandler.post { speak(queued) }
+                }
+            } else {
+                pendingText = null
+                notifySpeaking(false)
+                mainHandler.post {
+                    Toast.makeText(appContext, "ফোনের ভয়েস ইঞ্জিন (TTS) চালু নেই।", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
 
     fun speak(text: String) {
-        if (!ready || text.isBlank()) return
-        onSpeakingChanged(true)
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "bm_rules_${System.currentTimeMillis()}")
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        if (!ready) {
+            pendingText = clean
+            notifySpeaking(true)
+            return
+        }
+        notifySpeaking(true)
+        val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "bm_rules_${System.currentTimeMillis()}")
+        if (result == TextToSpeech.ERROR) {
+            notifySpeaking(false)
+        }
     }
 
     fun stop() {
+        pendingText = null
         runCatching { tts?.stop() }
-        onSpeakingChanged(false)
+        notifySpeaking(false)
     }
 
     fun release() {
+        pendingText = null
         runCatching {
             tts?.stop()
             tts?.shutdown()
         }
         tts = null
+        ready = false
     }
 
     fun shutdown() = release()
 }
 
 /**
- * Lightweight voice clip recorder & player for Support Chat voice messages.
+ * Lightweight voice clip recorder & player for Support Chat & Social Chat voice messages.
+ * Supports both HTTPS Storage URLs and compact `data:audio/mp4;base64,...` inline voice clips.
  */
 class VoiceMessageController(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var player: MediaPlayer? = null
     private var currentFile: File? = null
+    private var tempPlaybackFile: File? = null
     private var startedAtMs: Long = 0L
 
-    fun startRecording(): File? = runCatching {
+    fun startRecording(): File? {
         stopRecording()
-        val file = File(context.cacheDir, "voice_${System.currentTimeMillis()}.m4a")
-        val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            MediaRecorder(context)
-        } else {
-            @Suppress("DEPRECATION")
-            MediaRecorder()
-        }
-        rec.apply {
-            setAudioSource(MediaRecorder.AudioSource.MIC)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioEncodingBitRate(64_000)
-            setAudioSamplingRate(22_050)
-            setOutputFile(file.absolutePath)
-            prepare()
-            start()
-        }
-        recorder = rec
-        currentFile = file
-        startedAtMs = System.currentTimeMillis()
-        file
-    }.getOrNull()
+        stopPlayback()
+        return runCatching {
+            val file = File(context.cacheDir, "voice_${System.currentTimeMillis()}.m4a")
+            val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            rec.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                // Compact bitrate keeps short voice messages small enough for inline fallback if needed.
+                setAudioEncodingBitRate(24_000)
+                setAudioSamplingRate(16_000)
+                setAudioChannels(1)
+                setOutputFile(file.absolutePath)
+                prepare()
+                start()
+            }
+            recorder = rec
+            currentFile = file
+            startedAtMs = System.currentTimeMillis()
+            file
+        }.onFailure { err ->
+            Log.e("VoiceMsgCtrl", "Failed to start voice recording", err)
+            runCatching { recorder?.release() }
+            recorder = null
+            currentFile = null
+        }.getOrNull()
+    }
 
     fun stopRecording(): Pair<File, Long>? {
         val file = currentFile ?: return null
-        val durationSec = ((System.currentTimeMillis() - startedAtMs) / 1000L).coerceAtLeast(1L)
-        runCatching { recorder?.stop() }
+        val elapsedMs = System.currentTimeMillis() - startedAtMs
+        val durationSec = (elapsedMs / 1000L).coerceAtLeast(1L)
+        val stopOk = runCatching { recorder?.stop() }.isSuccess
         runCatching { recorder?.release() }
         recorder = null
         currentFile = null
-        return if (file.exists() && file.length() > 0L) file to durationSec else null
+        if (!stopOk || elapsedMs < 400L || !file.exists() || file.length() <= 256L) {
+            runCatching { file.delete() }
+            return null
+        }
+        return file to durationSec
     }
 
-    fun playUrl(url: String, onFinished: () -> Unit = {}) {
+    fun playUrl(url: String, onFinished: () -> Unit = {}, onError: (String) -> Unit = {}) {
         stopPlayback()
+        if (url.isBlank()) {
+            onError("ভয়েস ফাইল পাওয়া যায়নি।")
+            onFinished()
+            return
+        }
         runCatching {
+            val audioMgr = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (audioMgr.mode != AudioManager.MODE_IN_COMMUNICATION) {
+                audioMgr.mode = AudioManager.MODE_NORMAL
+                audioMgr.isSpeakerphoneOn = true
+            }
+
+            val sourcePath: String = if (url.startsWith("data:audio/", ignoreCase = true) && url.contains("base64,")) {
+                val b64 = url.substringAfter("base64,")
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                val cacheAudio = File(context.cacheDir, "voice_play_${System.currentTimeMillis()}.m4a")
+                cacheAudio.writeBytes(bytes)
+                tempPlaybackFile = cacheAudio
+                cacheAudio.absolutePath
+            } else {
+                url
+            }
+
             player = MediaPlayer().apply {
-                setDataSource(url)
-                setOnPreparedListener { start() }
-                setOnCompletionListener { onFinished() }
-                setOnErrorListener { _, _, _ -> onFinished(); true }
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setDataSource(sourcePath)
+                setOnPreparedListener { it.start() }
+                setOnCompletionListener {
+                    stopPlayback()
+                    onFinished()
+                }
+                setOnErrorListener { _, _, _ ->
+                    stopPlayback()
+                    onError("ভয়েস মেসেজ প্লে করা যায়নি।")
+                    onFinished()
+                    true
+                }
                 prepareAsync()
             }
-        }.onFailure { onFinished() }
+        }.onFailure { err ->
+            Log.e("VoiceMsgCtrl", "Failed to play voice URL", err)
+            stopPlayback()
+            onError("ভয়েস মেসেজ প্লে করা যায়নি।")
+            onFinished()
+        }
     }
 
     fun stopPlayback() {
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null
+        tempPlaybackFile?.let { f -> runCatching { f.delete() } }
+        tempPlaybackFile = null
     }
 
     fun release() {

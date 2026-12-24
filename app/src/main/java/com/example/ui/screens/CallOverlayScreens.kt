@@ -225,10 +225,44 @@ fun ActiveCallScreen(
     var voiceRecordSec by remember { mutableLongStateOf(0L) }
     val voiceController = remember(context) { VoiceMessageController(context) }
 
+    var hasMicPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var callEngineStarted by remember { mutableStateOf(false) }
+
+    val startupPermissionsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val micOk = grants[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        hasMicPermission = micOk
+        if (!callEngineStarted) {
+            callEngineStarted = true
+            CallForegroundService.start(context, callRoom.title, isVideo = isVideo, isScreenShare = false)
+            engine.start(callRoom.participantUids)
+        }
+    }
+
     var elapsedSec by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
-        CallForegroundService.start(context, callRoom.title, isVideo = isVideo, isScreenShare = false)
-        engine.start(callRoom.participantUids)
+        val needed = buildList {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                add(Manifest.permission.RECORD_AUDIO)
+            }
+            if (isVideo && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                add(Manifest.permission.CAMERA)
+            }
+        }
+        if (needed.isEmpty()) {
+            hasMicPermission = true
+            callEngineStarted = true
+            CallForegroundService.start(context, callRoom.title, isVideo = isVideo, isScreenShare = false)
+            engine.start(callRoom.participantUids)
+        } else {
+            startupPermissionsLauncher.launch(needed.toTypedArray())
+        }
         while (true) {
             delay(1000L)
             elapsedSec += 1L
@@ -243,11 +277,11 @@ fun ActiveCallScreen(
             }
         }
     }
-    LaunchedEffect(liveRoom?.participantUids, liveRoom?.status) {
+    LaunchedEffect(liveRoom?.participantUids, liveRoom?.status, callEngineStarted) {
         val current = liveRoom ?: return@LaunchedEffect
         if (current.status == "ENDED") {
             onRemoteEnded()
-        } else {
+        } else if (callEngineStarted) {
             engine.connectToPeers(current.participantUids)
         }
     }
@@ -360,8 +394,33 @@ fun ActiveCallScreen(
             }
         }
 
-        // Voice Recording Status Banner (when recording an in-call voice note)
-        if (isRecordingVoice) {
+        // Microphone Permission Warning Banner
+        if (!hasMicPermission) {
+            Surface(
+                onClick = {
+                    startupPermissionsLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                },
+                color = BrandRed.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 56.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Rounded.MicOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "মাইক্রোফোন অনুমতি দিন — নাহলে কথা যাবে না",
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        } else if (isRecordingVoice) {
             Surface(
                 color = BrandRed.copy(alpha = 0.92f),
                 shape = RoundedCornerShape(999.dp),

@@ -90,19 +90,40 @@ object MediaStorageRepository {
         file: File,
         folder: String
     ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            require(file.exists() && file.length() > 0L) { "ভয়েস রেকর্ডিং খালি।" }
-            require(file.length() <= MAX_AUDIO_BYTES) { "ভয়েস মেসেজ ১ GB-এর কম হতে হবে।" }
+        if (!file.exists() || file.length() <= 0L) {
+            return@withContext Result.failure(IllegalArgumentException("ভয়েস রেকর্ডিং খালি। একটু দীর্ঘ সময় ধরে বলুন।"))
+        }
+        if (file.length() > MAX_AUDIO_BYTES) {
+            return@withContext Result.failure(IllegalArgumentException("ভয়েস মেসেজ ১ GB-এর কম হতে হবে।"))
+        }
+
+        val storageResult = runCatching {
             val ref = Firebase.storage.reference.child("$folder/${UUID.randomUUID()}.m4a")
             ref.putFile(Uri.fromFile(file)).await()
             ref.downloadUrl.await().toString()
-        }.recoverCatching { err ->
-            Log.e(TAG, "Firebase Storage voice upload failed", err)
-            if (err is IllegalArgumentException) throw err
-            throw IllegalStateException(
-                "ভয়েস মেসেজ পাঠানোর জন্য Firebase Console-এ Firebase Storage চালু করুন।"
-            )
         }
+        storageResult.onSuccess { return@withContext Result.success(it) }
+
+        val err = storageResult.exceptionOrNull()
+        Log.w(TAG, "Firebase Storage voice upload failed ($folder); attempting compact Firestore fallback", err)
+
+        // Safe inline fallback matching firestore.rules mediaUrl.size() <= 250_000
+        if (file.length() <= 180_000L) {
+            val encoded = runCatching {
+                val raw = file.readBytes()
+                val b64 = android.util.Base64.encodeToString(raw, android.util.Base64.NO_WRAP)
+                "data:audio/mp4;base64,$b64"
+            }.getOrNull()
+            if (!encoded.isNullOrBlank() && encoded.length <= 248_000) {
+                return@withContext Result.success(encoded)
+            }
+        }
+
+        Result.failure(
+            IllegalStateException(
+                "ভয়েস মেসেজ পাঠাতে ব্যর্থ (ফাইল বড় হলে Firebase Console-এ Storage চালু করুন অথবা ছোট ভয়েস পাঠান)।"
+            )
+        )
     }
 
     private const val MAX_DOC_BYTES = 1024L * 1024L * 1024L // 1 GB

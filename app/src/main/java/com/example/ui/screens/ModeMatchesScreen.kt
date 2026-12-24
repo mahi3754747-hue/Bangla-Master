@@ -96,7 +96,8 @@ fun ModeMatchesScreen(
     registrations: List<MatchRegistration>,
     onTournamentClick: (Tournament) -> Unit,
     onBack: () -> Unit,
-    matchAutoDeleteMinutes: Long = 5L
+    matchAutoDeleteMinutes: Long = 5L,
+    rulesConfig: com.example.data.RulesConfig = com.example.data.RulesConfig()
 ) {
     BackHandler(onBack = onBack)
 
@@ -581,18 +582,28 @@ fun ModeMatchesScreen(
     }
 
     dialogRulesFor?.let { t ->
+        val displayMatchRules = rulesConfig.matchRules.filter { it.title.isNotBlank() || it.body.isNotBlank() }
+            .ifEmpty { com.example.data.RulesConfig.defaultMatchRules() }
+        val displayRoomRules = rulesConfig.roomRules.filter { it.title.isNotBlank() || it.body.isNotBlank() }
+            .ifEmpty { com.example.data.RulesConfig.defaultRoomRules() }
         AlertDialog(
             onDismissRequest = { dialogRulesFor = null },
-            title = { Text("${t.title} — Rules", fontWeight = FontWeight.Bold) },
+            title = { Text("${t.title} — নিয়মাবলী", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    t.rules.forEachIndexed { idx, r ->
-                        Text("${idx + 1}. $r", fontSize = 13.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("ম্যাচের নিয়মাবলী", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = EmeraldPrimary)
+                    displayMatchRules.forEachIndexed { idx, r ->
+                        Text("${idx + 1}. ${r.title}: ${r.body}", fontSize = 12.5.sp)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("Room ID ও Password নিয়মাবলী", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = EmeraldPrimary)
+                    displayRoomRules.forEachIndexed { idx, r ->
+                        Text("${idx + 1}. ${r.title}: ${r.body}", fontSize = 12.5.sp)
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { dialogRulesFor = null }) { Text("Close") }
+                TextButton(onClick = { dialogRulesFor = null }) { Text("বন্ধ করুন") }
             }
         )
     }

@@ -68,6 +68,9 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AppRuleItem
 import com.example.data.RulesConfig
+import com.example.ui.components.AnimatedRevealText
+import com.example.ui.components.AnimatedTypingCaption
+import com.example.ui.components.animatedTypingGlow
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandTeal
 import com.example.ui.theme.DisplayFontFamily
@@ -91,7 +94,9 @@ fun RulesAgreementScreen(
         if (active.isEmpty()) RulesConfig.defaultAppRules() else active
     }
     var isSpeaking by remember { mutableStateOf(false) }
-    val ttsSpeaker = remember(context) { RulesTtsSpeaker(context) }
+    val ttsSpeaker = remember(context) {
+        RulesTtsSpeaker(context) { speaking -> isSpeaking = speaking }
+    }
     DisposableEffect(ttsSpeaker) {
         onDispose { ttsSpeaker.shutdown() }
     }
@@ -349,8 +354,20 @@ fun RulesAgreementScreen(
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .animatedTypingGlow(
+                                text = typedName,
+                                accentColor = BrandBlue,
+                                secondaryColor = BrandTeal,
+                                cornerRadius = 14.dp
+                            )
                             .testTag("signature_name_input"),
                         shape = RoundedCornerShape(14.dp)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    AnimatedTypingCaption(
+                        text = typedName,
+                        label = "স্বাক্ষর",
+                        accentColor = BrandTeal
                     )
                 }
             }

@@ -1197,6 +1197,102 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    /**
+     * Atomically locks the verified RupantorPay transaction ID globally in
+     * /rupantorpayClaims/{safeTxn} (write-once in firestore.rules) and credits
+     * depositBalance + walletBalance so no user can ever double-claim a payment.
+     */
+    suspend fun creditRupantorPayDeposit(
+        verified: RupantorPayClient.VerificationResult,
+        invoiceId: String,
+        profile: UserProfile?
+    ): Result<Int> {
+        val uid = requireUserId()
+        val safeTxn = verified.transactionId.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").take(50)
+        require(safeTxn.length >= 4) { "অবৈধ RupantorPay Transaction ID।" }
+        val amountLong = verified.amountBdt.toLong()
+        require(amountLong in 10L..50_000L) { "অবৈধ টাকার পরিমাণ: ৳$amountLong" }
+
+        val claimRef = db.collection("rupantorpayClaims").document(safeTxn)
+        val userRef = userDoc(uid)
+        val txRef = userRef.collection("transactions").document("rp_$safeTxn")
+        val notifRef = userRef.collection("notifications").document()
+        val docPath = claimRef.path
+
+        return try {
+            db.runTransaction { txn ->
+                val claimSnap = txn.get(claimRef)
+                if (claimSnap.exists()) {
+                    throw IllegalStateException("এই পেমেন্টটি ($safeTxn) আগেই ভেরিফাই করে ওয়ালেটে যোগ করা হয়েছে!")
+                }
+                val userSnap = txn.get(userRef)
+                val curDeposit = userSnap.getLong("depositBalance") ?: (profile?.depositBalance ?: 0L)
+                val curWinning = userSnap.getLong("winningBalance") ?: (profile?.winningBalance ?: 0L)
+                val newDeposit = (curDeposit + amountLong).coerceAtMost(1_000_000L)
+                val newWallet = (newDeposit + curWinning).coerceAtMost(1_000_000L)
+
+                val displayMethod = verified.paymentMethod.ifBlank { "RupantorPay" }.take(30)
+                val referenceTrx = verified.trxId.ifBlank { verified.transactionId }.take(50)
+
+                txn.set(
+                    claimRef,
+                    mapOf(
+                        "userId" to uid,
+                        "transactionId" to verified.transactionId.take(64),
+                        "trxId" to referenceTrx,
+                        "amountBdt" to amountLong,
+                        "paymentMethod" to displayMethod,
+                        "invoiceId" to invoiceId.trim().take(60),
+                        "claimedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                txn.set(
+                    txRef,
+                    mapOf(
+                        "userId" to uid,
+                        "type" to "DEPOSIT",
+                        "amount" to amountLong,
+                        "method" to displayMethod,
+                        "accountNumber" to "RupantorPay",
+                        "trxId" to referenceTrx,
+                        "invoiceId" to invoiceId.trim().take(60),
+                        "verifyMode" to "AUTO",
+                        "status" to "COMPLETED",
+                        "note" to "RupantorPay Verified ($displayMethod • $safeTxn)".take(180),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                txn.update(
+                    userRef,
+                    mapOf(
+                        "depositBalance" to newDeposit,
+                        "walletBalance" to newWallet,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                txn.set(
+                    notifRef,
+                    mapOf(
+                        "userId" to uid,
+                        "title" to "অটো ডিপোজিট সফল! (RupantorPay)",
+                        "body" to "৳$amountLong ($displayMethod • ID: $safeTxn) আপনার ওয়ালেটে যোগ হয়েছে।",
+                        "category" to "WALLET",
+                        "unread" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(verified.amountBdt)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun submitWithdrawRequest(
         amount: Int,
         method: String,
