@@ -8,9 +8,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.example.data.AppLanguage
+import com.example.data.SkySettings
 
 val LocalBmIsDark = compositionLocalOf { false }
 val LocalBmLanguage = compositionLocalOf { AppLanguage.ENGLISH }
+val LocalBmSkySettings = compositionLocalOf { SkySettings() }
 
 private val BanglaMasterLightColors = lightColorScheme(
     primary = BrandBlue,
@@ -66,12 +68,14 @@ private val BanglaMasterDarkColors = darkColorScheme(
 fun BanglaMasterTheme(
     darkTheme: Boolean = false,
     language: AppLanguage = AppLanguage.ENGLISH,
+    skySettings: SkySettings = SkySettings(isDark = darkTheme),
     content: @Composable () -> Unit
 ) {
     val scheme = if (darkTheme) BanglaMasterDarkColors else BanglaMasterLightColors
     CompositionLocalProvider(
         LocalBmIsDark provides darkTheme,
-        LocalBmLanguage provides language
+        LocalBmLanguage provides language,
+        LocalBmSkySettings provides skySettings
     ) {
         MaterialTheme(
             colorScheme = scheme,

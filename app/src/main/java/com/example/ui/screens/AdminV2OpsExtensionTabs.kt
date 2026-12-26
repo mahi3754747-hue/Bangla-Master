@@ -238,7 +238,7 @@ fun AdminBannerAndRulesTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("সব রুলস কন্ট্রোল সেন্টার (v${currentRules.rulesVersion})", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = BrandTeal)
-                        Text("নিচের যেকোনো রুলস পরিবর্তন করে সেভ করলেই অ্যাপ, ম্যাচ ও Room ID পেজে সাথে সাথে আপডেট হবে।", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("যেকোনো রুলস পরিবর্তন করে সেভ করলেই নতুন ভার্সন চালু হবে — সব প্লেয়ারকে আবার অ্যাপ রুলস সাইন করতে বলা হবে এবং স্পিকার ঠিক আপনার লেখাটাই পড়বে।", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(
@@ -337,6 +337,11 @@ private fun RulesListEditorCard(
                     Spacer(Modifier.width(6.dp))
                     Text(header, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
+                com.example.ui.components.RulesSpeakerButton(
+                    rules = rules.toList(),
+                    accentColor = BrandTeal,
+                    testTag = "admin_preview_rules_speaker"
+                )
                 TextButton(onClick = onResetDefaults) {
                     Text("ডিফল্ট", fontSize = 12.sp, color = BrandBlue)
                 }
@@ -415,6 +420,8 @@ fun AdminNotifyAndRewardsTab(
     var mBdt by remember { mutableStateOf("0") }
     var mMatches by remember { mutableStateOf("1") }
     var mKills by remember { mutableStateOf("2") }
+    var mTargetLevel by remember { mutableStateOf("0") }
+    var mTargetXp by remember { mutableStateOf("0") }
 
     // Gift Box state
     var giftType by remember { mutableStateOf("CASH") }
@@ -651,8 +658,12 @@ fun AdminNotifyAndRewardsTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = mMatches, onValueChange = { mMatches = it.filter(Char::isDigit) }, label = { Text("ম্যাচ") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = mKills, onValueChange = { mKills = it.filter(Char::isDigit) }, label = { Text("কিল") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = mXp, onValueChange = { mXp = it.filter(Char::isDigit) }, label = { Text("XP") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = mBdt, onValueChange = { mBdt = it.filter(Char::isDigit) }, label = { Text("৳") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = mTargetLevel, onValueChange = { mTargetLevel = it.filter(Char::isDigit) }, label = { Text("লেভেল") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = mTargetXp, onValueChange = { mTargetXp = it.filter(Char::isDigit) }, label = { Text("লক্ষ্য XP") }, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = mXp, onValueChange = { mXp = it.filter(Char::isDigit) }, label = { Text("রিওয়ার্ড XP") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = mBdt, onValueChange = { mBdt = it.filter(Char::isDigit) }, label = { Text("রিওয়ার্ড ৳") }, modifier = Modifier.weight(1f))
                     }
                     Button(
                         onClick = {
@@ -664,7 +675,9 @@ fun AdminNotifyAndRewardsTab(
                                     rewardXp = mXp.toLongOrNull() ?: 50L,
                                     rewardBdt = mBdt.toLongOrNull() ?: 0L,
                                     targetMatches = mMatches.toLongOrNull() ?: 0L,
-                                    targetKills = mKills.toLongOrNull() ?: 0L
+                                    targetKills = mKills.toLongOrNull() ?: 0L,
+                                    targetLevel = mTargetLevel.toLongOrNull() ?: 0L,
+                                    targetXp = mTargetXp.toLongOrNull() ?: 0L
                                 )
                             )
                             mTitle = ""
@@ -689,7 +702,13 @@ fun AdminNotifyAndRewardsTab(
                 Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("[${m.missionType}] ${m.title}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                        Text("${m.targetMatches} ম্যাচ, ${m.targetKills} কিল → +${m.rewardXp} XP, ৳${m.rewardBdt}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val reqParts = buildList {
+                            if (m.targetMatches > 0) add("${m.targetMatches} ম্যাচ")
+                            if (m.targetKills > 0) add("${m.targetKills} কিল")
+                            if (m.targetLevel > 0) add("LVL ${m.targetLevel}")
+                            if (m.targetXp > 0) add("${m.targetXp} XP")
+                        }.ifEmpty { listOf("ফ্রি ক্লেইম") }.joinToString(", ")
+                        Text("$reqParts → +${m.rewardXp} XP, ৳${m.rewardBdt}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { onDeleteMission(m.id) }) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete mission", tint = BrandRed)

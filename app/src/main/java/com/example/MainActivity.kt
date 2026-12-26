@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +71,8 @@ import com.example.data.AppLanguage
 import com.example.data.BanglaMasterRepository
 import com.example.data.PreferencesManager
 import com.example.data.PublicLeaderboardDoc
+import com.example.data.SkyPalette
+import com.example.data.SkySettings
 import com.example.data.SocialIds
 import com.example.data.SocialRepository
 import com.example.data.UiState
@@ -86,6 +89,8 @@ import com.example.ui.components.AnimatedSuspendCountdownCard
 import com.example.ui.components.BanglaMasterBottomBar
 import com.example.ui.components.BanglaMasterNavRail
 import com.example.ui.components.BanglaMasterTopBar
+import com.example.ui.components.LiquidGlassSkyBackground
+import com.example.ui.components.LiquidGlassSkyEditorDialog
 import com.example.ui.components.SupportFloatingButton
 import com.example.ui.screens.AchievementsScreen
 import com.example.ui.screens.ActiveCallScreen
@@ -169,16 +174,31 @@ class MainActivity : ComponentActivity() {
             val prefs = remember(context) { PreferencesManager(context.applicationContext) }
             val isDark by prefs.isDarkTheme.collectAsStateWithLifecycle(initialValue = false)
             val language by prefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.ENGLISH)
+            val skyDuneCount by prefs.skyDuneCount.collectAsStateWithLifecycle(initialValue = 4)
+            val skySunAngle by prefs.skySunAngle.collectAsStateWithLifecycle(initialValue = 42f)
+            val skyPalette by prefs.skyPalette.collectAsStateWithLifecycle(initialValue = SkyPalette.TEAL)
+            val skySettings = remember(isDark, skyDuneCount, skySunAngle, skyPalette) {
+                SkySettings(
+                    isDark = isDark,
+                    duneCount = skyDuneCount,
+                    sunAngle = skySunAngle,
+                    palette = skyPalette
+                )
+            }
             val scope = rememberCoroutineScope()
             val deepLinkTxnId by pendingPaymentTxnId.collectAsStateWithLifecycle()
 
-            BanglaMasterTheme(darkTheme = isDark, language = language) {
+            BanglaMasterTheme(darkTheme = isDark, language = language, skySettings = skySettings) {
                 BanglaMasterRoot(
                     isDark = isDark,
                     language = language,
+                    skySettings = skySettings,
                     pendingPaymentTxnId = deepLinkTxnId,
                     onConsumePaymentTxnId = { _pendingPaymentTxnId.value = null },
                     onSetDarkTheme = { enabled -> scope.launch { prefs.setDarkTheme(enabled) } },
+                    onSetSkyDuneCount = { count -> scope.launch { prefs.setSkyDuneCount(count) } },
+                    onSetSkySunAngle = { angle -> scope.launch { prefs.setSkySunAngle(angle) } },
+                    onSetSkyPalette = { palette -> scope.launch { prefs.setSkyPalette(palette) } },
                     onToggleLanguage = {
                         val next = if (language == AppLanguage.ENGLISH) AppLanguage.BANGLA else AppLanguage.ENGLISH
                         scope.launch { prefs.setLanguage(next) }
@@ -211,9 +231,13 @@ class MainActivity : ComponentActivity() {
 private fun BanglaMasterRoot(
     isDark: Boolean,
     language: AppLanguage,
+    skySettings: SkySettings,
     pendingPaymentTxnId: String?,
     onConsumePaymentTxnId: () -> Unit,
     onSetDarkTheme: (Boolean) -> Unit,
+    onSetSkyDuneCount: (Int) -> Unit,
+    onSetSkySunAngle: (Float) -> Unit,
+    onSetSkyPalette: (SkyPalette) -> Unit,
     onToggleLanguage: () -> Unit
 ) {
     val context = LocalContext.current
@@ -232,9 +256,13 @@ private fun BanglaMasterRoot(
 
     FirebaseAuthGate(
         isDark = isDark,
+        skySettings = skySettings,
         pendingPaymentTxnId = pendingPaymentTxnId,
         onConsumePaymentTxnId = onConsumePaymentTxnId,
         onSetDarkTheme = onSetDarkTheme,
+        onSetSkyDuneCount = onSetSkyDuneCount,
+        onSetSkySunAngle = onSetSkySunAngle,
+        onSetSkyPalette = onSetSkyPalette,
         onToggleLanguage = onToggleLanguage
     )
 }
@@ -242,9 +270,13 @@ private fun BanglaMasterRoot(
 @Composable
 private fun FirebaseAuthGate(
     isDark: Boolean,
+    skySettings: SkySettings,
     pendingPaymentTxnId: String?,
     onConsumePaymentTxnId: () -> Unit,
     onSetDarkTheme: (Boolean) -> Unit,
+    onSetSkyDuneCount: (Int) -> Unit,
+    onSetSkySunAngle: (Float) -> Unit,
+    onSetSkyPalette: (SkyPalette) -> Unit,
     onToggleLanguage: () -> Unit
 ) {
     var currentUser by remember {
@@ -287,9 +319,13 @@ private fun FirebaseAuthGate(
                 currentUserId = user.uid,
                 currentUserEmail = user.email,
                 isDark = isDark,
+                skySettings = skySettings,
                 pendingPaymentTxnId = pendingPaymentTxnId,
                 onConsumePaymentTxnId = onConsumePaymentTxnId,
                 onSetDarkTheme = onSetDarkTheme,
+                onSetSkyDuneCount = onSetSkyDuneCount,
+                onSetSkySunAngle = onSetSkySunAngle,
+                onSetSkyPalette = onSetSkyPalette,
                 onToggleLanguage = onToggleLanguage
             )
         }
@@ -301,9 +337,13 @@ private fun AuthenticatedArenaApp(
     currentUserId: String,
     currentUserEmail: String?,
     isDark: Boolean,
+    skySettings: SkySettings,
     pendingPaymentTxnId: String?,
     onConsumePaymentTxnId: () -> Unit,
     onSetDarkTheme: (Boolean) -> Unit,
+    onSetSkyDuneCount: (Int) -> Unit,
+    onSetSkySunAngle: (Float) -> Unit,
+    onSetSkyPalette: (SkyPalette) -> Unit,
     onToggleLanguage: () -> Unit
 ) {
     val context = LocalContext.current
@@ -393,6 +433,7 @@ private fun AuthenticatedArenaApp(
     }
     val snackbarHostState = remember { SnackbarHostState() }
     var inspectedPlayer by remember { mutableStateOf<PublicLeaderboardDoc?>(null) }
+    var showSkyEditor by remember { mutableStateOf(false) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     val copyText: (String, String) -> Unit = { label, value ->
@@ -626,12 +667,13 @@ private fun AuthenticatedArenaApp(
         return
     }
 
-    // Mandatory First-Launch Rules Signature Agreement Gate (with Bengali/English TTS)
-    if (profile != null && !profile.rulesAccepted) {
+    // Mandatory Rules Signature Agreement Gate (re-appears whenever Admin updates rulesVersion)
+    if (profile != null && (!profile.rulesAccepted || profile.acceptedRulesVersion < rulesConfig.rulesVersion)) {
         RulesAgreementScreen(
             defaultName = profile.displayName,
             isBusy = isBusy,
             rulesList = rulesConfig.appRules,
+            rulesVersion = rulesConfig.rulesVersion,
             onAccept = { sig -> viewModel.acceptRulesWithSignature(sig) }
         )
         return
@@ -695,6 +737,7 @@ private fun AuthenticatedArenaApp(
                     rocketEnabled = appSettings.rocketEnabled,
                     upayEnabled = appSettings.upayEnabled,
                     isBusy = isBusy,
+                    withdrawRules = rulesConfig.withdrawRules,
                     onBack = { viewModel.openSubScreen(SubScreen.Wallet) },
                     onSubmitWithdraw = { amount, method, accountNumber ->
                         viewModel.submitWithdraw(amount, method, accountNumber) {
@@ -830,6 +873,15 @@ private fun AuthenticatedArenaApp(
                     onOpenGifts = { viewModel.openSubScreen(SubScreen.Gifts) },
                     onBack = viewModel::closeSubScreen
                 )
+                SubScreen.AppRules -> RulesAgreementScreen(
+                    defaultName = profile?.displayName.orEmpty(),
+                    isBusy = false,
+                    rulesList = rulesConfig.appRules,
+                    rulesVersion = rulesConfig.rulesVersion,
+                    isViewOnly = true,
+                    onBack = viewModel::closeSubScreen,
+                    onAccept = {}
+                )
                 SubScreen.MissionsAndGifts -> MissionsAndGiftBoxScreen(
                     profile = profile,
                     settings = appSettings,
@@ -884,6 +936,7 @@ private fun AuthenticatedArenaApp(
                     profile = profile,
                     reports = myFairPlayReports,
                     isBusy = isBusy,
+                    fairPlayRules = rulesConfig.fairPlayRules,
                     onSubmit = { sUid, sIgn, mTitle, cat, desc, mFee, mTime, mDate, proofUrl ->
                         viewModel.submitFairPlayReport(
                             suspectUid = sUid,
@@ -963,16 +1016,17 @@ private fun AuthenticatedArenaApp(
             )
         }
     } else {
-        // Main 4-Tab Frosted Shell + Glowing Floating SUPPORT Button
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-        ) {
+        // Main 5-Tab Frosted Shell + Live Liquid Glass Day/Night Desert Sky Background
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavRail = maxWidth >= 700.dp
 
+            LiquidGlassSkyBackground(
+                sky = skySettings,
+                modifier = Modifier.fillMaxSize()
+            )
+
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = Color.Transparent,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
                     if (!useNavRail) {
@@ -1000,7 +1054,8 @@ private fun AuthenticatedArenaApp(
                                 onNotificationsClick = { viewModel.setNotificationsVisible(true) },
                                 onToggleTheme = { onSetDarkTheme(!isDark) },
                                 onLeaderboardClick = { viewModel.openSubScreen(SubScreen.Leaderboard) },
-                                onWalletClick = { viewModel.openSubScreen(SubScreen.Wallet) }
+                                onWalletClick = { viewModel.openSubScreen(SubScreen.Wallet) },
+                                onOpenSkyEditor = { showSkyEditor = true }
                             )
                             Box(modifier = Modifier.weight(1f)) {
                                 when (selectedTab) {
@@ -1130,7 +1185,9 @@ private fun AuthenticatedArenaApp(
                                         onUpdateStatus = { st -> socialViewModel.updateStatus(st) },
                                         onUpdateBio = { bio -> socialViewModel.updateBio(bio) },
                                         onCopyUserId = { id -> copyText("User ID", id) },
-                                        onVisitPlayer = { target -> inspectedPlayer = target }
+                                        onVisitPlayer = { target -> inspectedPlayer = target },
+                                        onOpenSkyEditor = { showSkyEditor = true },
+                                        onOpenAppRules = { viewModel.openSubScreen(SubScreen.AppRules) }
                                     )
                                 }
                             }
@@ -1150,6 +1207,17 @@ private fun AuthenticatedArenaApp(
                 }
             }
         }
+    }
+
+    if (showSkyEditor) {
+        LiquidGlassSkyEditorDialog(
+            sky = skySettings,
+            onUpdateDark = onSetDarkTheme,
+            onUpdateDuneCount = onSetSkyDuneCount,
+            onUpdateSunAngle = onSetSkySunAngle,
+            onUpdatePalette = onSetSkyPalette,
+            onDismiss = { showSkyEditor = false }
+        )
     }
 
     if (showNotifications) {

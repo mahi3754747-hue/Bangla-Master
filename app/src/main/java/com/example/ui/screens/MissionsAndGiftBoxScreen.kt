@@ -95,7 +95,7 @@ fun MissionsAndGiftBoxScreen(
 
     val xp = profile?.xp ?: 0L
     val xpStep = settings.xpPerLevel.coerceAtLeast(50L)
-    val level = PlayerProgressionUtils.computeLevel(xp, xpStep)
+    val level = PlayerProgressionUtils.effectiveLevel(profile?.level ?: 1L, xp, xpStep).toInt()
     val xpInLevel = PlayerProgressionUtils.xpIntoCurrentLevel(xp, xpStep)
     val progress = (xpInLevel.toFloat() / xpStep.toFloat()).coerceIn(0f, 1f)
     val claimedIds = remember(claims) { claims.map { it.missionId }.toSet() }
@@ -185,7 +185,7 @@ fun MissionsAndGiftBoxScreen(
                         item { EmptyHint("কোনো XP Mission এখন চালু নেই। অ্যাডমিন শীঘ্রই যোগ করবেন!") }
                     } else {
                         items(xpMissions, key = { it.id }) { m ->
-                            MissionRowCard(m, profile, m.id in claimedIds, isBusy) { onClaimMission(m) }
+                            MissionRowCard(m, profile, xpStep, m.id in claimedIds, isBusy) { onClaimMission(m) }
                         }
                     }
                 }
@@ -194,7 +194,7 @@ fun MissionsAndGiftBoxScreen(
                         item { EmptyHint("কোনো Prize Mission এখন চালু নেই।") }
                     } else {
                         items(prizeMissions, key = { it.id }) { m ->
-                            MissionRowCard(m, profile, m.id in claimedIds, isBusy) { onClaimMission(m) }
+                            MissionRowCard(m, profile, xpStep, m.id in claimedIds, isBusy) { onClaimMission(m) }
                         }
                     }
                 }
@@ -260,13 +260,20 @@ fun MissionsAndGiftBoxScreen(
 private fun MissionRowCard(
     mission: MissionDoc,
     profile: UserProfile?,
+    xpPerLevel: Long,
     claimed: Boolean,
     isBusy: Boolean,
     onClaim: () -> Unit
 ) {
-    val curMatches = profile?.totalMatches ?: 0L
-    val curKills = profile?.totalKills ?: 0L
-    val eligible = curMatches >= mission.targetMatches && curKills >= mission.targetKills
+    val eval = PlayerProgressionUtils.evaluateMission(
+        mission = mission,
+        totalMatches = profile?.totalMatches ?: 0L,
+        totalKills = profile?.totalKills ?: 0L,
+        storedLevel = profile?.level ?: 1L,
+        xp = profile?.xp ?: 0L,
+        xpPerLevel = xpPerLevel
+    )
+    val eligible = eval.eligible
     val accent = if (mission.missionType == "PRIZE") BrandGold else BrandViolet
 
     Surface(
@@ -274,40 +281,56 @@ private fun MissionRowCard(
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth().border(1.dp, if (eligible && !claimed) accent else MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
     ) {
-        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = accent)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(mission.title, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
-                Text(mission.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = buildString {
-                        if (mission.rewardXp > 0) append("+${mission.rewardXp} XP ")
-                        if (mission.rewardBdt > 0) append("• ৳${mission.rewardBdt} ")
-                        if (mission.rewardTitleId.isNotBlank()) append("• Title")
-                    },
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = accent
-                )
-            }
-            if (claimed) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = "Claimed", tint = BrandTeal)
-            } else {
-                Button(
-                    onClick = onClaim,
-                    enabled = eligible && !isBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = if (eligible) accent else Color.Gray),
-                    modifier = Modifier.height(48.dp).testTag("claim_mission_${mission.id}")
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(if (eligible) "Claim" else "Locked", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = accent)
                 }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(mission.title, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                    Text(mission.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = buildString {
+                            if (mission.rewardXp > 0) append("+${mission.rewardXp} XP ")
+                            if (mission.rewardBdt > 0) append("• ৳${mission.rewardBdt} ")
+                            if (mission.rewardTitleId.isNotBlank()) append("• Title")
+                        },
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accent
+                    )
+                }
+                if (claimed) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = "Claimed", tint = BrandTeal)
+                } else {
+                    Button(
+                        onClick = onClaim,
+                        enabled = eligible && !isBusy,
+                        colors = ButtonDefaults.buttonColors(containerColor = if (eligible) accent else Color.Gray),
+                        modifier = Modifier.height(48.dp).testTag("claim_mission_${mission.id}")
+                    ) {
+                        Text(if (eligible) "Claim" else "Locked", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            if (!claimed) {
+                LinearProgressIndicator(
+                    progress = { eval.progress },
+                    color = if (eligible) BrandTeal else accent,
+                    trackColor = accent.copy(alpha = 0.14f),
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
+                )
+                Text(
+                    text = if (eligible) "সম্পূর্ণ হয়েছে! Claim চাপুন ✓  (${eval.summaryBn})" else eval.summaryBn,
+                    fontSize = 11.sp,
+                    fontWeight = if (eligible) FontWeight.Bold else FontWeight.Normal,
+                    color = if (eligible) BrandTeal else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

@@ -85,7 +85,7 @@ fun RewardsScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     val xp = profile?.xp ?: 0L
     val xpStep = settings.xpPerLevel.coerceAtLeast(50L)
-    val level = PlayerProgressionUtils.computeLevel(xp, xpStep)
+    val level = PlayerProgressionUtils.effectiveLevel(profile?.level ?: 1L, xp, xpStep).toInt()
     val xpInLevel = PlayerProgressionUtils.xpIntoCurrentLevel(xp, xpStep)
     val rawProgress = (xpInLevel.toFloat() / xpStep.toFloat()).coerceIn(0f, 1f)
     val animatedProgress by animateFloatAsState(
@@ -235,7 +235,7 @@ fun RewardsScreen(
                 }
             } else {
                 items(activeList, key = { it.id }) { m ->
-                    RewardMissionCard(m, profile, m.id in claimedIds, isBusy) { onClaimMission(m) }
+                    RewardMissionCard(m, profile, xpStep, m.id in claimedIds, isBusy) { onClaimMission(m) }
                 }
             }
         }
@@ -246,18 +246,22 @@ fun RewardsScreen(
 private fun RewardMissionCard(
     mission: MissionDoc,
     profile: UserProfile?,
+    xpPerLevel: Long,
     claimed: Boolean,
     isBusy: Boolean,
     onClaim: () -> Unit
 ) {
-    val curMatches = profile?.totalMatches ?: 0L
-    val curKills = profile?.totalKills ?: 0L
-    val eligible = curMatches >= mission.targetMatches && curKills >= mission.targetKills
+    val eval = PlayerProgressionUtils.evaluateMission(
+        mission = mission,
+        totalMatches = profile?.totalMatches ?: 0L,
+        totalKills = profile?.totalKills ?: 0L,
+        storedLevel = profile?.level ?: 1L,
+        xp = profile?.xp ?: 0L,
+        xpPerLevel = xpPerLevel
+    )
+    val eligible = eval.eligible
+    val totalProgress = eval.progress
     val accent = if (mission.missionType == "PRIZE") BrandGold else BrandViolet
-
-    val mProgress = if (mission.targetMatches > 0) (curMatches.toFloat() / mission.targetMatches).coerceIn(0f, 1f) else 1f
-    val kProgress = if (mission.targetKills > 0) (curKills.toFloat() / mission.targetKills).coerceIn(0f, 1f) else 1f
-    val totalProgress = (mProgress + kProgress) / 2f
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -313,14 +317,15 @@ private fun RewardMissionCard(
             if (!claimed) {
                 LinearProgressIndicator(
                     progress = { totalProgress },
-                    color = accent,
+                    color = if (eligible) BrandTeal else accent,
                     trackColor = accent.copy(alpha = 0.14f),
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
                 )
                 Text(
-                    text = "ম্যাচ: ${curMatches.coerceAtMost(mission.targetMatches)}/${mission.targetMatches}  •  কিল: ${curKills.coerceAtMost(mission.targetKills)}/${mission.targetKills}",
+                    text = if (eligible) "সম্পূর্ণ হয়েছে! Claim চাপুন ✓  (${eval.summaryBn})" else eval.summaryBn,
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontWeight = if (eligible) FontWeight.Bold else FontWeight.Normal,
+                    color = if (eligible) BrandTeal else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

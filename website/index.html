@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bangla Master — Official Free Fire Esports Tournament App & APK Download</title>
-  <meta name="description" content="Bangla Master বাংলাদেশের ১ নম্বর প্রিমিয়াম ফ্রি ফায়ার টুর্নামেন্ট অ্যাপ। এখনই অফিসিয়াল APK (v2.4) ডাউনলোড করুন, Solo/Duo/Squad ম্যাচ খেলুন আর বিকাশ, নগদ, রকেট ও উপায়ে টাকা জিতুন।" />
+  <title>Bangla Master — Official Free Fire Esports Tournament App &amp; APK Download</title>
+  <meta name="description" content="Bangla Master বাংলাদেশের ১ নম্বর প্রিমিয়াম ফ্রি ফায়ার টুর্নামেন্ট অ্যাপ। এখনই অফিসিয়াল APK (v2.8) ডাউনলোড করুন, Solo/Duo/Squad ম্যাচ খেলুন আর বিকাশ, নগদ, রকেট ও উপায়ে টাকা জিতুন।" />
   <meta name="keywords" content="Bangla Master, Bangla Master APK, Free Fire tournament app Bangladesh, BD esports app, custom room match BD, bKash gaming tournament" />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#050810" />
@@ -13,14 +13,14 @@
   <!-- Open Graph / Social Sharing -->
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Bangla Master — Play Esports, Win Real Cash" />
-  <meta property="og:description" content="ডাউনলোড করুন Bangla Master v2.4 অফিসিয়াল APK। প্রতিদিন ৫০+ কাস্টম রুম ম্যাচ ও ১ ঘণ্টার মধ্যে বিকাশ/নগদ/রকেট/উপায় উইথড্র।" />
+  <meta property="og:description" content="ডাউনলোড করুন Bangla Master v2.8 অফিসিয়াল APK। প্রতিদিন ৫০+ কাস্টম রুম ম্যাচ ও ১ ঘণ্টার মধ্যে বিকাশ/নগদ/রকেট/উপায় উইথড্র।" />
   <meta property="og:image" content="assets/logo.png" />
   <meta property="og:url" content="https://gen-lang-client-0684432759.web.app/" />
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Bangla Master — Official Esports APK Download" />
-  <meta name="twitter:description" content="প্রতিদিন ৫০+ Free Fire কাস্টম রুম টুর্নামেন্ট। এখনই Bangla Master v2.4 APK ডাউনলোড করুন।" />
+  <meta name="twitter:description" content="প্রতিদিন ৫০+ Free Fire কাস্টম রুম টুর্নামেন্ট। এখনই Bangla Master v2.8 APK ডাউনলোড করুন।" />
   <meta name="twitter:image" content="assets/logo.png" />
 
   <link rel="icon" type="image/png" href="assets/logo.png" />
@@ -40,7 +40,7 @@
     "name": "Bangla Master",
     "operatingSystem": "Android",
     "applicationCategory": "GameApplication",
-    "softwareVersion": "2.4",
+    "softwareVersion": "2.8",
     "offers": {
       "@type": "Offer",
       "price": "0",
@@ -97,7 +97,7 @@
               <span class="pill-rocket">Rocket</span>
               <span class="pill-upay">Upay</span>
             </div>
-            <span class="phone-version-chip" id="phoneVersionChip">v2.4 • Play Protect Safe</span>
+            <span class="phone-version-chip" id="phoneVersionChip">v2.8 • Play Protect Safe</span>
           </div>
         </div>
       </div>
@@ -143,7 +143,7 @@
         <!-- Download Progress Card (Matches Screenshot 3) -->
         <div class="download-card hidden" id="downloadCard" role="status" aria-live="polite">
           <div class="download-card-top">
-            <span class="download-file" id="downloadFileLabel">File: BanglaMaster_2.4.apk</span>
+            <span class="download-file" id="downloadFileLabel">File: Bangla-Master.apk</span>
             <span class="download-percent" id="downloadPercent">0%</span>
           </div>
           <div class="progress-track">
@@ -172,6 +172,41 @@
         </div>
 
         <div class="matches-grid" id="matchesGrid"></div>
+      </div>
+    </section>
+
+    <!-- Income Calculator Section (Matches Screenshot) -->
+    <section class="section" id="calculator">
+      <div class="container">
+        <div class="calc-card">
+          <p class="section-eyebrow">CALCULATE YOUR EARNINGS</p>
+          <h2 class="section-title">INCOME <span class="gradient-word">CALCULATOR</span></h2>
+
+          <div class="calc-field">
+            <div class="calc-label-row">
+              <label for="killsRange">Estimated Kills per Match:</label>
+              <strong id="killsCount" class="calc-kills-val">5 Kills</strong>
+            </div>
+            <input type="range" id="killsRange" min="0" max="25" value="5" class="calc-slider" />
+          </div>
+
+          <div class="calc-field">
+            <label for="rateSelect" class="calc-label">Per Kill Rate (BDT):</label>
+            <select id="rateSelect" class="calc-select">
+              <option value="10">৳10 Per Kill (Budget)</option>
+              <option value="15" selected>৳15 Per Kill (Standard)</option>
+              <option value="20">৳20 Per Kill (Pro Room)</option>
+              <option value="25">৳25 Per Kill (Squad Elite)</option>
+              <option value="50">৳50 Per Kill (Grand Clash)</option>
+            </select>
+          </div>
+
+          <div class="calc-result-box">
+            <span class="calc-result-label">Estimated Cash Prize:</span>
+            <div class="calc-result-amount" id="calcAmount">৳75</div>
+            <p class="calc-result-note">ম্যাচে জয়ী হলে Booyah বোনাস আরও ৳২০০ পর্যন্ত যোগ হবে!</p>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -209,7 +244,7 @@
           <div class="step-card">
             <span class="step-num">01</span>
             <h3>APK ডাউনলোড করুন</h3>
-            <p>উপরের <strong>DOWNLOAD APK</strong> বাটনে চাপ দিয়ে Bangla Master v2.4 ফাইলটি নামান।</p>
+            <p>উপরের <strong>DOWNLOAD APK</strong> বাটনে চাপ দিয়ে Bangla Master v2.8 ফাইলটি নামান।</p>
           </div>
           <div class="step-card">
             <span class="step-num">02</span>

@@ -74,6 +74,7 @@ fun WithdrawScreen(
     nagadEnabled: Boolean = true,
     rocketEnabled: Boolean = true,
     upayEnabled: Boolean = true,
+    withdrawRules: List<com.example.data.AppRuleItem> = com.example.data.RulesConfig.defaultWithdrawRules(),
     isBusy: Boolean,
     onBack: () -> Unit,
     onSubmitWithdraw: (amount: Int, method: String, accountNumber: String) -> Unit
@@ -337,6 +338,20 @@ fun WithdrawScreen(
                         }
                     }
                 }
+            }
+
+            // Admin-editable Withdraw Rules with instant TTS Speaker
+            item {
+                com.example.ui.components.RulesVoiceCard(
+                    title = "উইথড্র ও পেমেন্ট নিয়মাবলী",
+                    rules = withdrawRules.ifEmpty { com.example.data.RulesConfig.defaultWithdrawRules() },
+                    accentColor = EmeraldAction,
+                    containerColor = CardWhite,
+                    textColor = LightTextPrimary,
+                    mutedColor = LightTextSecondary,
+                    borderColor = LightBorder,
+                    testTagPrefix = "withdraw_rules"
+                )
             }
         }
     }

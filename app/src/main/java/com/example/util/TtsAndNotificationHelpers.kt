@@ -223,6 +223,7 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
     private var tts: TextToSpeech? = null
     private var ready = false
     private var pendingText: String? = null
+    private var activeLastUtteranceId: String? = null
 
     private fun notifySpeaking(speaking: Boolean) {
         mainHandler.post { onSpeakingChanged(speaking) }
@@ -252,10 +253,27 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
                         .build()
                 )
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) { notifySpeaking(true) }
-                    override fun onDone(utteranceId: String?) { notifySpeaking(false) }
+                    override fun onStart(utteranceId: String?) {
+                        notifySpeaking(true)
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        if (utteranceId == null || utteranceId == activeLastUtteranceId) {
+                            activeLastUtteranceId = null
+                            notifySpeaking(false)
+                        }
+                    }
+
                     @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { notifySpeaking(false) }
+                    override fun onError(utteranceId: String?) {
+                        activeLastUtteranceId = null
+                        notifySpeaking(false)
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        activeLastUtteranceId = null
+                        notifySpeaking(false)
+                    }
                 })
                 ready = true
                 val queued = pendingText
@@ -265,6 +283,7 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
                 }
             } else {
                 pendingText = null
+                activeLastUtteranceId = null
                 notifySpeaking(false)
                 mainHandler.post {
                     Toast.makeText(appContext, "ফোনের ভয়েস ইঞ্জিন (TTS) চালু নেই।", Toast.LENGTH_SHORT).show()
@@ -281,21 +300,50 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
             notifySpeaking(true)
             return
         }
+        val engine = tts ?: run {
+            notifySpeaking(false)
+            return
+        }
+        val maxLen = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(3500).coerceAtLeast(400)
+        val chunks = if (clean.length <= maxLen) {
+            listOf(clean)
+        } else {
+            clean.chunked(maxLen - 40)
+        }
+        val stamp = System.currentTimeMillis()
+        activeLastUtteranceId = "bm_rules_${stamp}_${chunks.lastIndex}"
         notifySpeaking(true)
-        val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "bm_rules_${System.currentTimeMillis()}")
-        if (result == TextToSpeech.ERROR) {
+        var okCount = 0
+        chunks.forEachIndexed { idx, chunk ->
+            val mode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val r = engine.speak(chunk, mode, null, "bm_rules_${stamp}_$idx")
+            if (r == TextToSpeech.SUCCESS) okCount++
+        }
+        if (okCount == 0) {
+            activeLastUtteranceId = null
             notifySpeaking(false)
         }
     }
 
+    fun speakRules(rules: List<com.example.data.AppRuleItem>) {
+        val script = rules
+            .filter { it.title.isNotBlank() || it.body.isNotBlank() }
+            .joinToString(". ") { item ->
+                listOf(item.title.trim(), item.body.trim()).filter { it.isNotEmpty() }.joinToString(": ")
+            }
+        speak(script)
+    }
+
     fun stop() {
         pendingText = null
+        activeLastUtteranceId = null
         runCatching { tts?.stop() }
         notifySpeaking(false)
     }
 
     fun release() {
         pendingText = null
+        activeLastUtteranceId = null
         runCatching {
             tts?.stop()
             tts?.shutdown()

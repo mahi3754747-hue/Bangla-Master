@@ -85,6 +85,7 @@ sealed interface SubScreen {
     data object MissionsAndGifts : SubScreen
     data object Gifts : SubScreen
     data object Rewards : SubScreen
+    data object AppRules : SubScreen
     data class ModeMatches(val mode: GameModeDoc) : SubScreen
     data class CategoryMatches(val category: GameCategory) : SubScreen
     data class MatchDetail(val tournament: Tournament) : SubScreen
@@ -288,7 +289,8 @@ class BanglaMasterViewModel(
     fun acceptRulesWithSignature(signatureText: String, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             _isBusy.value = true
-            val res = repository.acceptRulesWithSignature(signatureText)
+            val currentVersion = rulesConfig.value.rulesVersion.coerceAtLeast(1L)
+            val res = repository.acceptRulesWithSignature(signatureText, currentVersion)
             _isBusy.value = false
             res.onSuccess {
                 _events.tryEmit("নিয়মাবলী ও স্বাক্ষর সংরক্ষিত হয়েছে! স্বাগতম।")

@@ -252,6 +252,7 @@ fun AiChatScreen(
 
     LaunchedEffect(persona) {
         aiViewModel.selectPersona(persona)
+        aiViewModel.warmUpAppCheck()
     }
 
     val allMessages by aiViewModel.messagesByPersona.collectAsStateWithLifecycle()
@@ -363,7 +364,7 @@ fun AiChatScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("AI উত্তর তৈরি করছে...", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(st.statusText, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 is AiGenState.Streaming -> item {

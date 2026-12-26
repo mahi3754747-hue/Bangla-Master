@@ -125,7 +125,9 @@ fun HomeScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(
+                MaterialTheme.colorScheme.background.copy(alpha = if (isDark) 0.34f else 0.44f)
+            ),
         contentPadding = PaddingValues(
             start = 14.dp,
             end = 14.dp,

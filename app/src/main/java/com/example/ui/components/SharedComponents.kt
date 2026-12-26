@@ -1,20 +1,25 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -32,6 +37,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -50,7 +56,9 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,39 +92,57 @@ fun BanglaMasterTopBar(
     onWalletClick: () -> Unit,
     unreadNotificationsCount: Int = 0,
     onNotificationsClick: () -> Unit = {},
+    onOpenSkyEditor: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalBmIsDark.current
 
     Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-        shadowElevation = 1.dp,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.80f else 0.84f),
+        shadowElevation = 2.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f).padding(start = 4.dp)
+            ) {
                 Text(
                     text = "BANGLA",
                     fontFamily = DisplayFontFamily,
-                    fontSize = 21.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = BrandBlue,
-                    letterSpacing = 0.8.sp
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1
                 )
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(4.dp))
                 Text(
                     text = "MASTER",
                     fontFamily = DisplayFontFamily,
-                    fontSize = 21.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Light,
                     color = MaterialTheme.colorScheme.onSurface,
-                    letterSpacing = 1.2.sp
+                    letterSpacing = 1.sp,
+                    maxLines = 1
+                )
+            }
+
+            IconButton(
+                onClick = onOpenSkyEditor,
+                modifier = Modifier.testTag("sky_editor_header_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Tune,
+                    contentDescription = "Customize Day/Night Sky",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
@@ -128,7 +154,7 @@ fun BanglaMasterTopBar(
                     imageVector = if (isDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
                     contentDescription = "Toggle Light or Dark Theme",
                     tint = if (isDark) BrandGold else BrandBlue,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(21.dp)
                 )
             }
 
@@ -210,8 +236,9 @@ fun BanglaMasterTopBar(
 }
 
 /**
- * 5-Tab Frosted Glass Bottom Bar:
- * HOME | MATCHES | CHAT | RESULT | PROFILE
+ * 5-Tab Floating Bounce-Bubble Bottom Bar matching Video 3 (0:14–0:20, "3 • BOUNCE"):
+ * Dark/frosted translucent pill bar with a spring-animated floating glowing circular bubble
+ * lifting above the selected tab icon while labels sit cleanly inside the pill.
  */
 @Composable
 fun BanglaMasterBottomBar(
@@ -222,48 +249,99 @@ fun BanglaMasterBottomBar(
 ) {
     val isDark = LocalBmIsDark.current
     val lang = LocalBmLanguage.current
-    val bgColor = if (isDark) {
-        Color(0xFF131C31).copy(alpha = 0.94f)
+    val tabs = AppTab.entries
+    val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
+
+    val pillBg = if (isDark) {
+        Color(0xFF0C1527).copy(alpha = 0.92f)
     } else {
-        Color.White.copy(alpha = 0.94f)
+        Color(0xFF111C33).copy(alpha = 0.92f)
+    }
+    val bubbleGlow = Color(0xFF00E5FF)
+    val bubbleGradient = Brush.linearGradient(
+        colors = listOf(Color(0xFF00E5FF), Color(0xFF2563EB))
+    )
+
+    // Bounce pulse triggered whenever the active tab changes
+    val bubbleBounce = remember { Animatable(1f) }
+    LaunchedEffect(selectedIndex) {
+        bubbleBounce.snapTo(0.72f)
+        bubbleBounce.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = bgColor,
-            shadowElevation = 10.dp,
+        val barWidth = maxWidth
+        val tabWidth = barWidth / tabs.size.toFloat()
+        val bubbleSize = 50.dp
+        val targetBubbleX = tabWidth * selectedIndex + (tabWidth - bubbleSize) / 2f
+        val animatedBubbleX by animateDpAsState(
+            targetValue = targetBubbleX,
+            animationSpec = spring(
+                dampingRatio = 0.66f,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "nav_bubble_x"
+        )
+
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.9f),
-                    shape = RoundedCornerShape(24.dp)
-                )
+                .height(82.dp),
+            contentAlignment = Alignment.BottomCenter
         ) {
+            // Pill bar container
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = pillBg,
+                shadowElevation = 14.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(62.dp)
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = if (isDark) 0.14f else 0.18f),
+                        shape = RoundedCornerShape(28.dp)
+                    )
+            ) {}
+
+            // Floating glowing circular bubble indicator riding above active tab
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = animatedBubbleX, y = 2.dp + ((1f - bubbleBounce.value) * 14f).dp)
+                    .size(bubbleSize)
+                    .scale(0.92f + 0.08f * bubbleBounce.value)
+                    .shadow(
+                        elevation = 16.dp,
+                        shape = CircleShape,
+                        ambientColor = bubbleGlow,
+                        spotColor = bubbleGlow
+                    )
+                    .clip(CircleShape)
+                    .background(bubbleGradient)
+                    .border(3.dp, pillBg, CircleShape)
+            )
+
+            // Tab items row sitting cleanly across bar + lifted bubble
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceAround,
-                verticalAlignment = Alignment.CenterVertically
+                    .height(82.dp),
+                verticalAlignment = Alignment.Bottom
             ) {
-                AppTab.entries.forEach { tab ->
+                tabs.forEach { tab ->
                     val active = tab == selectedTab
-                    val tint by animateColorAsState(
-                        targetValue = if (active) BrandBlue else MaterialTheme.colorScheme.onSurfaceVariant,
-                        label = "tab_tint"
-                    )
-                    val scale by animateFloatAsState(
-                        targetValue = if (active) 1.05f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                        label = "tab_scale"
-                    )
                     val icon = when (tab) {
                         AppTab.HOME -> if (active) Icons.Rounded.Home else Icons.Outlined.Home
                         AppTab.MY_MATCHES -> if (active) Icons.Rounded.CalendarMonth else Icons.Outlined.CalendarMonth
@@ -271,66 +349,84 @@ fun BanglaMasterBottomBar(
                         AppTab.RESULTS -> if (active) Icons.Rounded.BarChart else Icons.Outlined.BarChart
                         AppTab.PROFILE -> if (active) Icons.Rounded.Person else Icons.Outlined.Person
                     }
-                    Column(
+                    val iconOffsetY by animateDpAsState(
+                        targetValue = if (active) (-22).dp else 0.dp,
+                        animationSpec = spring(
+                            dampingRatio = 0.62f,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "nav_icon_y_${tab.name}"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (active) 1.14f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        label = "nav_icon_scale_${tab.name}"
+                    )
+                    val labelColor by animateColorAsState(
+                        targetValue = if (active) bubbleGlow else Color(0xFF94A3B8),
+                        label = "nav_label_${tab.name}"
+                    )
+                    val iconColor by animateColorAsState(
+                        targetValue = if (active) Color.White else Color(0xFFCBD5E1),
+                        label = "nav_icon_${tab.name}"
+                    )
+
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onSelectTab(tab) }
-                            .padding(vertical = 4.dp)
+                            .height(82.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onSelectTab(tab) }
                             .testTag("bottom_tab_${tab.name.lowercase()}"),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        contentAlignment = Alignment.BottomCenter
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .scale(scale)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (active) BrandBlue.copy(alpha = if (isDark) 0.24f else 0.14f)
-                                    else Color.Transparent
-                                )
-                                .padding(horizontal = 12.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Bottom,
+                            modifier = Modifier.padding(bottom = 8.dp)
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = tab.label,
-                                tint = tint,
-                                modifier = Modifier.size(21.dp)
-                            )
-                            if (tab == AppTab.CHAT && unreadChatCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(15.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFEF4444))
-                                        .border(1.dp, MaterialTheme.colorScheme.surface, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (unreadChatCount > 9) "9+" else unreadChatCount.toString(),
-                                        color = Color.White,
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .offset(y = iconOffsetY)
+                                    .scale(iconScale)
+                                    .size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = tab.label,
+                                    tint = iconColor,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                if (tab == AppTab.CHAT && unreadChatCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 5.dp, y = (-4).dp)
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFEF4444))
+                                            .border(1.dp, pillBg, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (unreadChatCount > 9) "9+" else unreadChatCount.toString(),
+                                            color = Color.White,
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = if (lang == AppLanguage.BANGLA) tab.labelBn else tab.label,
-                            fontSize = 9.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            color = tint,
-                            maxLines = 1
-                        )
-                        if (active) {
-                            Spacer(Modifier.height(2.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(4.dp)
-                                    .clip(CircleShape)
-                                    .background(BrandBlue)
+                            Spacer(Modifier.height(1.dp))
+                            Text(
+                                text = if (lang == AppLanguage.BANGLA) tab.labelBn else tab.label,
+                                fontSize = if (active) 9.5.sp else 9.sp,
+                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
+                                color = labelColor,
+                                maxLines = 1
                             )
                         }
                     }

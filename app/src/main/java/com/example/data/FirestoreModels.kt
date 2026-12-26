@@ -109,6 +109,7 @@ data class UserProfile(
     val totalEarnings: Long = 0L,
     val referralCode: String = "",
     val rulesAccepted: Boolean = false,
+    val acceptedRulesVersion: Long = 0L,
     val signatureText: String = "",
     val signatureDate: String = "",
     val badges: List<String> = emptyList(),

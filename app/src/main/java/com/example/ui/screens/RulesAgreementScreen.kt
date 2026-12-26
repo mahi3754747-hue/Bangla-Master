@@ -86,8 +86,14 @@ fun RulesAgreementScreen(
     defaultName: String,
     isBusy: Boolean,
     rulesList: List<AppRuleItem> = RulesConfig.defaultAppRules(),
+    rulesVersion: Long = 1L,
+    isViewOnly: Boolean = false,
+    onBack: (() -> Unit)? = null,
     onAccept: (signatureText: String) -> Unit
 ) {
+    if (isViewOnly && onBack != null) {
+        androidx.activity.compose.BackHandler(onBack = onBack)
+    }
     val context = LocalContext.current
     val rules = remember(rulesList) {
         val active = rulesList.filter { it.title.isNotBlank() || it.body.isNotBlank() }
@@ -151,9 +157,9 @@ fun RulesAgreementScreen(
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                text = "অ্যাপের নিয়মাবলী ও চুক্তি",
+                                text = "অ্যাপের নিয়মাবলী (v$rulesVersion)",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp,
+                                fontSize = 16.5.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -169,12 +175,12 @@ fun RulesAgreementScreen(
                                 ttsSpeaker.stop()
                                 isSpeaking = false
                             } else {
-                                val fullScript = rules.joinToString(". ") { "${it.title}: ${it.body}" }
                                 isSpeaking = true
-                                ttsSpeaker.speak(fullScript)
+                                ttsSpeaker.speakRules(rules)
                             }
                         },
                         modifier = Modifier
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(if (isSpeaking) BrandTeal.copy(alpha = 0.16f) else BrandBlue.copy(alpha = 0.12f))
                             .testTag("rules_tts_speaker_button")
@@ -242,6 +248,19 @@ fun RulesAgreementScreen(
             }
 
             Spacer(Modifier.height(14.dp))
+
+            if (isViewOnly && onBack != null) {
+                Button(
+                    onClick = onBack,
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("rules_view_close_btn")
+                ) {
+                    Text("ফিরে যান", fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                Spacer(Modifier.height(18.dp))
+                return@Column
+            }
 
             // Digital Signature Pad
             Surface(

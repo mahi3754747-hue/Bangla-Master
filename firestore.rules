@@ -85,6 +85,7 @@ service cloud.firestore {
         data.totalEarnings is int && data.totalEarnings >= 0 && data.totalEarnings <= 10000000 &&
         data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 20 &&
         (!('rulesAccepted' in data) || data.rulesAccepted is bool) &&
+        (!('acceptedRulesVersion' in data) || (data.acceptedRulesVersion is int && data.acceptedRulesVersion >= 0 && data.acceptedRulesVersion <= 1000000)) &&
         (!('signatureText' in data) || (data.signatureText is string && data.signatureText.size() <= 100)) &&
         (!('signatureDate' in data) || (data.signatureDate is string && data.signatureDate.size() <= 40)) &&
         (!('badges' in data) || (data.badges is list && data.badges.size() <= 25)) &&
@@ -321,6 +322,8 @@ service cloud.firestore {
       allow create, update: if isAdmin() && isValidId(missionId) &&
         incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 80 &&
         incoming().missionType in ['XP', 'PRIZE'] &&
+        (!('targetLevel' in incoming()) || (incoming().targetLevel is int && incoming().targetLevel >= 0 && incoming().targetLevel <= 10000)) &&
+        (!('targetXp' in incoming()) || (incoming().targetXp is int && incoming().targetXp >= 0 && incoming().targetXp <= 10000000)) &&
         isValidTimestamp(incoming().updatedAt);
       allow delete: if isAdmin();
     }
@@ -696,7 +699,7 @@ service cloud.firestore {
           'ign', 'ffUid', 'mobileNumber', 'teamName',
           'walletBalance', 'depositBalance', 'winningBalance',
           'totalMatches', 'totalKills', 'totalWins', 'totalEarnings',
-          'referralCode', 'rulesAccepted', 'signatureText', 'signatureDate',
+          'referralCode', 'rulesAccepted', 'acceptedRulesVersion', 'signatureText', 'signatureDate',
           'badges', 'referredBy', 'referralCount', 'lastSpinDate',
           'accountStatus', 'statusReason', 'suspendedUntil',
           'bestRank', 'seasonPoints', 'seasonMonth',
@@ -723,7 +726,7 @@ service cloud.firestore {
           'ign', 'ffUid', 'mobileNumber', 'teamName',
           'walletBalance', 'depositBalance', 'winningBalance',
           'totalMatches', 'totalKills', 'totalWins', 'totalEarnings',
-          'rulesAccepted', 'signatureText', 'signatureDate',
+          'rulesAccepted', 'acceptedRulesVersion', 'signatureText', 'signatureDate',
           'badges', 'referredBy', 'referralCount', 'lastSpinDate',
           'accountStatus', 'statusReason', 'suspendedUntil',
           'bestRank', 'seasonPoints', 'seasonMonth',

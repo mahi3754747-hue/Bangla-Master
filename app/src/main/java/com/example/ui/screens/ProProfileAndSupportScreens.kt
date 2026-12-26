@@ -395,6 +395,7 @@ private fun ProDarkStatTile(label: String, value: String, tint: Color, modifier:
 fun FairPlayReportScreen(
     profile: UserProfile? = null,
     reports: List<FairPlayReportDoc>,
+    fairPlayRules: List<com.example.data.AppRuleItem> = com.example.data.RulesConfig.defaultFairPlayRules(),
     isBusy: Boolean,
     onSubmit: (
         suspectUid: String,
@@ -569,6 +570,20 @@ fun FairPlayReportScreen(
                         )
                     }
                 }
+            }
+
+            // Admin-editable Fair Play Rules with instant TTS Speaker
+            item {
+                com.example.ui.components.RulesVoiceCard(
+                    title = "ফেয়ার প্লে নিয়মাবলী (Fair Play Rules)",
+                    rules = fairPlayRules.ifEmpty { com.example.data.RulesConfig.defaultFairPlayRules() },
+                    accentColor = rpEmerald,
+                    containerColor = rpCard,
+                    textColor = rpText,
+                    mutedColor = rpMuted,
+                    borderColor = rpBorder,
+                    testTagPrefix = "fairplay_rules"
+                )
             }
 
             // Section 1: রিপোর্টকারীর তথ্য

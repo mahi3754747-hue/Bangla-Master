@@ -32,11 +32,16 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.resume
 
-private const val TAG = "AiCoachVM"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private const val TAG = "AiCoachVM"
+private const val PRIMARY_TIMEOUT_MS = 16_000L
+private const val FALLBACK_TIMEOUT_MS = 24_000L
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|500|502|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
 private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "unavailable",
@@ -48,6 +53,13 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "rate limit",
     "too many requests",
     "deadline exceeded",
+    "deadline",
+    "timed out",
+    "timeout",
+    "connection",
+    "network",
+    "unable to resolve host",
+    "failed to connect",
 )
 
 enum class AiCoachPersona(
@@ -147,7 +159,7 @@ data class AiChatBubble(
 
 sealed interface AiGenState {
     data object Idle : AiGenState
-    data object Loading : AiGenState
+    data class Loading(val statusText: String = "AI উত্তর তৈরি করছে...") : AiGenState
     data class Streaming(val text: String) : AiGenState
     data class Error(val message: String, val isRateLimited: Boolean = false, val retryAfterSec: Int = 0) : AiGenState
 }
@@ -216,17 +228,36 @@ class AiCoachViewModel : ViewModel() {
         sendPrompt(last, appendUserBubble = false)
     }
 
+    private var warmedUpOnce = false
+
+    /**
+     * Lazily fetches the cached Firebase App Check token once when entering AI Chat
+     * (never forces a refresh, so it never triggers reCAPTCHA rate-limit lockouts).
+     */
+    fun warmUpAppCheck() {
+        if (warmedUpOnce || isAppCheckRateLimited()) return
+        warmedUpOnce = true
+        tryRefreshAppCheckTokenAsync(forceRefresh = false) { _, _ -> }
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (e is SocketTimeoutException || e is UnknownHostException || e is ConnectException || e is IOException) {
+            return true
+        }
+        val cause = e.cause
+        if (cause is SocketTimeoutException || cause is UnknownHostException || cause is ConnectException || cause is IOException) {
+            return true
+        }
+        val message = (e.message.orEmpty() + " " + cause?.message.orEmpty()).lowercase()
+        if ("app check" in message || "too many attempts" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+            return false
+        }
         if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
             return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
                 TRANSIENT_SERVER_ERROR_PHRASES.any { it in message }
         }
-        return false
+        return TRANSIENT_SERVER_ERROR_PHRASES.any { it in message }
     }
 
     private suspend fun <T> runWithFallback(
@@ -238,12 +269,14 @@ class AiCoachViewModel : ViewModel() {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out; falling back", e)
+            Log.w(TAG, "Primary model timed out; falling back to fast model", e)
+            _genState.value = AiGenState.Loading("নেটওয়ার্ক ধীর! দ্রুত ব্যাকআপ AI মডেলে চেষ্টা হচ্ছে...")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) throw e
-            Log.w(TAG, "Primary model hit transient failure; falling back", e)
+            Log.w(TAG, "Primary model hit transient failure; falling back to fast model", e)
+            _genState.value = AiGenState.Loading("দ্রুত ব্যাকআপ AI মডেলে পুনরায় চেষ্টা হচ্ছে...")
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
@@ -271,7 +304,7 @@ class AiCoachViewModel : ViewModel() {
             }
         }
         lastFailedPromptByPersona[persona.id] = prompt
-        _genState.value = AiGenState.Loading
+        _genState.value = AiGenState.Loading("সর্বোত্তম AI মডেলে সংযোগ হচ্ছে...")
 
         viewModelScope.launch {
             suspend fun executeChat(): String {
@@ -360,6 +393,16 @@ class AiCoachViewModel : ViewModel() {
                     }
                     raw.contains("app check", ignoreCase = true) || raw.contains("403") -> {
                         "AI চালু করতে App Check যাচাই ব্যর্থ হয়েছে।\nস্ট্যাটাস: $diag\n\nসমাধান:\n১) এই APK-এর SHA-1 ও SHA-256 কী Firebase Console-এ যোগ করুন।\n২) Firebase Console → App Check-এ reCAPTCHA Enterprise (com.aistudio.banglamaster.kqzvpr) চালু রাখুন।"
+                    }
+                    raw.contains("timeout", ignoreCase = true) ||
+                        raw.contains("timed out", ignoreCase = true) ||
+                        raw.contains("deadline", ignoreCase = true) ||
+                        e is SocketTimeoutException -> {
+                        "নেটওয়ার্ক ধীর হওয়ার কারণে AI সময়মতো উত্তর দিতে পারেনি। অনুগ্রহ করে ইন্টারনেট চেক করে আবার চেষ্টা করুন।"
+                    }
+                    raw.contains("unable to resolve host", ignoreCase = true) ||
+                        e is UnknownHostException || e is ConnectException -> {
+                        "ইন্টারনেট সংযোগ পাওয়া যায়নি। ডাটা বা Wi-Fi চালু করে আবার চেষ্টা করুন।"
                     }
                     else -> {
                         raw.ifBlank { "AI কানেকশন সমস্যা হয়েছে। ইন্টারনেট চেক করে আবার চেষ্টা করুন।" }

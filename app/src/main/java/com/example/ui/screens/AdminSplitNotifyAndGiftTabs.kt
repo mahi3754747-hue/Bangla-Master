@@ -325,6 +325,8 @@ fun AdminMissionsOnlyTab(
     var mBdt by remember { mutableStateOf("0") }
     var mMatches by remember { mutableStateOf("1") }
     var mKills by remember { mutableStateOf("2") }
+    var mTargetLevel by remember { mutableStateOf("0") }
+    var mTargetXp by remember { mutableStateOf("0") }
 
     LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -348,8 +350,12 @@ fun AdminMissionsOnlyTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = mMatches, onValueChange = { mMatches = it.filter(Char::isDigit) }, label = { Text("ম্যাচ") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = mKills, onValueChange = { mKills = it.filter(Char::isDigit) }, label = { Text("কিল") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = mXp, onValueChange = { mXp = it.filter(Char::isDigit) }, label = { Text("XP") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = mBdt, onValueChange = { mBdt = it.filter(Char::isDigit) }, label = { Text("৳") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = mTargetLevel, onValueChange = { mTargetLevel = it.filter(Char::isDigit) }, label = { Text("লেভেল") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = mTargetXp, onValueChange = { mTargetXp = it.filter(Char::isDigit) }, label = { Text("লক্ষ্য XP") }, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = mXp, onValueChange = { mXp = it.filter(Char::isDigit) }, label = { Text("রিওয়ার্ড XP") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = mBdt, onValueChange = { mBdt = it.filter(Char::isDigit) }, label = { Text("রিওয়ার্ড ৳") }, modifier = Modifier.weight(1f))
                     }
                     Button(
                         onClick = {
@@ -361,7 +367,9 @@ fun AdminMissionsOnlyTab(
                                     rewardXp = mXp.toLongOrNull() ?: 50L,
                                     rewardBdt = mBdt.toLongOrNull() ?: 0L,
                                     targetMatches = mMatches.toLongOrNull() ?: 0L,
-                                    targetKills = mKills.toLongOrNull() ?: 0L
+                                    targetKills = mKills.toLongOrNull() ?: 0L,
+                                    targetLevel = mTargetLevel.toLongOrNull() ?: 0L,
+                                    targetXp = mTargetXp.toLongOrNull() ?: 0L
                                 )
                             )
                             mTitle = ""
@@ -385,7 +393,13 @@ fun AdminMissionsOnlyTab(
                 Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("[${m.missionType}] ${m.title}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("${m.targetMatches} ম্যাচ, ${m.targetKills} কিল → +${m.rewardXp} XP, ৳${m.rewardBdt}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val reqParts = buildList {
+                            if (m.targetMatches > 0) add("${m.targetMatches} ম্যাচ")
+                            if (m.targetKills > 0) add("${m.targetKills} কিল")
+                            if (m.targetLevel > 0) add("LVL ${m.targetLevel}")
+                            if (m.targetXp > 0) add("${m.targetXp} XP")
+                        }.ifEmpty { listOf("ফ্রি ক্লেইম") }.joinToString(", ")
+                        Text("$reqParts → +${m.rewardXp} XP, ৳${m.rewardBdt}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { onDeleteMission(m.id) }) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete mission", tint = BrandRed)

@@ -416,16 +416,18 @@ class BanglaMasterRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun acceptRulesWithSignature(signatureText: String): Result<Unit> {
+    suspend fun acceptRulesWithSignature(signatureText: String, rulesVersion: Long = 1L): Result<Unit> {
         var docPath = "users/unknown"
         return try {
             val uid = requireUserId()
             docPath = "users/$uid"
             val cleanSig = signatureText.trim().take(100)
             require(cleanSig.length >= 2) { "অনুগ্রহ করে আপনার স্বাক্ষর দিন।" }
+            val safeVersion = rulesVersion.coerceAtLeast(1L)
             userDoc(uid).update(
                 mapOf(
                     "rulesAccepted" to true,
+                    "acceptedRulesVersion" to safeVersion,
                     "signatureText" to cleanSig,
                     "signatureDate" to todayDateKey(),
                     "updatedAt" to FieldValue.serverTimestamp()

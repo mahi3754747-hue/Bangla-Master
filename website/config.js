@@ -5,13 +5,11 @@
 window.BM_SITE_CONFIG = {
   appName: "BANGLA MASTER",
   appSubtitle: "Next-Gen Esports Platform",
-  appVersion: "2.4",
-  apkFileName: "BanglaMaster_2.4.apk",
+  appVersion: "2.8",
+  apkFileName: "Bangla-Master.apk",
 
-  // আপনার এক্সপোর্ট করা APK ফাইলটি Firebase Storage বা GitHub Releases-এ আপলোড করে
-  // সরাসরি ডাউনলোড লিংকটি নিচে "" এর ভেতরে বসিয়ে দিন:
-  // উদাহরণ: "https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0684432759.firebasestorage.app/o/BanglaMaster_2.4.apk?alt=media"
-  apkDownloadUrl: "",
+  // GitHub Releases সরাসরি APK ডাউনলোড লিংক (আপনি চাইলে Firebase Storage লিংকও বসাতে পারেন)
+  apkDownloadUrl: "https://github.com/mahi3754747-hue/Bangla-Master/releases/latest/download/Bangla-Master.apk",
 
   apkSizeLabel: "24 MB",
   telegramUrl: "https://t.me/", // আপনার অফিসিয়াল Telegram চ্যানেল/গ্রুপের লিংক বসান
@@ -23,7 +21,7 @@ window.BM_SITE_CONFIG = {
     "প্রতিদিন ৫০+ কাস্টম রুম ম্যাচ",
     "সরাসরি বিকাশ/নগদ/রকেট/উপায় ১ ঘণ্টার মধ্যে টাকা তুলে নিন!",
     "যেকোনো প্রয়োজনে সাপোর্ট টিমে যোগাযোগ করুন",
-    "v2.4 লাইভ • Play Protect সেফ বিল্ড"
+    "v2.8 লাইভ • Play Protect সেফ বিল্ড"
   ],
 
   paymentMethods: [

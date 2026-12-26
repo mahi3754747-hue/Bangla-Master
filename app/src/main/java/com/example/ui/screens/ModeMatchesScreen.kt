@@ -588,7 +588,26 @@ fun ModeMatchesScreen(
             .ifEmpty { com.example.data.RulesConfig.defaultRoomRules() }
         AlertDialog(
             onDismissRequest = { dialogRulesFor = null },
-            title = { Text("${t.title} — নিয়মাবলী", fontWeight = FontWeight.Bold) },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${t.title} — নিয়মাবলী",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    com.example.ui.components.RulesSpeakerButton(
+                        rules = displayMatchRules + displayRoomRules,
+                        accentColor = EmeraldPrimary,
+                        testTag = "mode_dialog_rules_speaker_btn"
+                    )
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("ম্যাচের নিয়মাবলী", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = EmeraldPrimary)

@@ -158,7 +158,9 @@ fun ProfileScreen(
     onUpdateStatus: (String) -> Unit = {},
     onUpdateBio: (String) -> Unit = {},
     onCopyUserId: (String) -> Unit = {},
-    onVisitPlayer: (PublicLeaderboardDoc) -> Unit = {}
+    onVisitPlayer: (PublicLeaderboardDoc) -> Unit = {},
+    onOpenSkyEditor: () -> Unit = {},
+    onOpenAppRules: () -> Unit = {}
 ) {
     val isDark = LocalBmIsDark.current
     val lang = LocalBmLanguage.current
@@ -1025,6 +1027,24 @@ fun ProfileScreen(
                     )
                 }
             }
+        }
+        item {
+            ProfileMenuRow(
+                Icons.Rounded.AutoAwesome, Color(0xFF0284C7),
+                tr(lang, "Sky & Theme Studio", "স্কাই ও থিম স্টুডিও"),
+                tr(lang, "Customize sun/moon, dunes, angle & mood", "দিন/রাত, টিলা, সূর্য/চাঁদের কোণ ও রঙ এডিট করুন"),
+                onOpenSkyEditor,
+                testTag = "profile_sky_editor_row"
+            )
+        }
+        item {
+            ProfileMenuRow(
+                Icons.Rounded.Shield, Color(0xFF10B981),
+                tr(lang, "App Rules (Voice)", "অ্যাপের নিয়মাবলী (TTS সহ)"),
+                tr(lang, "Read or listen to all official rules", "সব অফিশিয়াল নিয়ম পড়ুন বা শুনে নিন"),
+                onOpenAppRules,
+                testTag = "profile_app_rules_row"
+            )
         }
         item {
             ProfileMenuRow(

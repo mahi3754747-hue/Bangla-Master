@@ -19,10 +19,10 @@
 
   // Bind config metadata
   if (phoneVersionChip) {
-    phoneVersionChip.textContent = `v${cfg.appVersion || "2.4"} • Play Protect Safe`;
+    phoneVersionChip.textContent = `v${cfg.appVersion || "2.8"} • Play Protect Safe`;
   }
   if (downloadFileLabel) {
-    downloadFileLabel.textContent = `File: ${cfg.apkFileName || "BanglaMaster_2.4.apk"}`;
+    downloadFileLabel.textContent = `File: ${cfg.apkFileName || "Bangla-Master.apk"}`;
   }
   if (telegramFab && cfg.telegramUrl) {
     telegramFab.href = cfg.telegramUrl;
@@ -148,14 +148,14 @@
     }
 
     const realUrl = (cfg.apkDownloadUrl || "").trim();
-    const fileName = cfg.apkFileName || "BanglaMaster_2.4.apk";
+    const fileName = cfg.apkFileName || "Bangla-Master.apk";
     downloadFileLabel.textContent = `File: ${fileName}`;
 
     if (!realUrl) {
       downloadPercent.textContent = "SETUP";
       downloadProgressFill.style.width = "100%";
       downloadStatus.innerHTML = `Status: <strong>APK Link Needed</strong>`;
-      downloadTimeLeft.innerHTML = `Version: <strong>v${escapeHtml(cfg.appVersion || "2.4")}</strong>`;
+      downloadTimeLeft.innerHTML = `Version: <strong>v${escapeHtml(cfg.appVersion || "2.8")}</strong>`;
       downloadNote.textContent = fromMatchTitle
         ? `"${fromMatchTitle}" ম্যাচে জয়েন করতে Bangla Master অ্যাপ ইনস্টল করুন। অ্যাডমিন notice: website/config.js ফাইলে apkDownloadUrl বসালেই আসল APK ডাউনলোড চালু হবে।`
         : `অ্যাডমিন notice: আপনার এক্সপোর্ট করা APK ফাইলটি Firebase Storage বা GitHub Releases-এ আপলোড করে website/config.js ফাইলের apkDownloadUrl ঘরে লিংকটি বসিয়ে দিন।`;
@@ -403,9 +403,31 @@
     }
   }
 
+  // Interactive Income Calculator
+  function setupCalculator() {
+    const killsRange = document.getElementById("killsRange");
+    const killsCount = document.getElementById("killsCount");
+    const rateSelect = document.getElementById("rateSelect");
+    const calcAmount = document.getElementById("calcAmount");
+    if (!killsRange || !rateSelect || !calcAmount) return;
+
+    function update() {
+      const kills = Math.max(0, Number(killsRange.value) || 0);
+      const maxKills = Math.max(1, Number(killsRange.max) || 25);
+      const rate = Math.max(0, Number(rateSelect.value) || 15);
+      killsRange.style.setProperty("--fill", `${Math.round((kills / maxKills) * 100)}%`);
+      if (killsCount) killsCount.textContent = `${kills} Kills`;
+      calcAmount.textContent = `৳${(kills * rate).toLocaleString("en-US")}`;
+    }
+    killsRange.addEventListener("input", update);
+    rateSelect.addEventListener("change", update);
+    update();
+  }
+
   // Initial render
   renderMatches("ALL");
   renderEarners();
   renderPayments();
+  setupCalculator();
   handlePaymentReturn();
 })();

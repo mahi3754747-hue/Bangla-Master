@@ -162,8 +162,10 @@ class V2Repository(private val db: FirebaseFirestore) {
 
     suspend fun saveRulesConfig(config: RulesConfig): Result<Unit> = runCatching {
         requireAdmin()
-        val nextVersion = (config.rulesVersion.coerceAtLeast(1L) + 1L)
-        db.collection("appConfig").document("rules").set(
+        val rulesRef = db.collection("appConfig").document("rules")
+        val existingVersion = runCatching { rulesRef.get().await().getLong("rulesVersion") ?: 0L }.getOrDefault(0L)
+        val nextVersion = maxOf(existingVersion, config.rulesVersion.coerceAtLeast(1L)) + 1L
+        rulesRef.set(
             mapOf(
                 "appRules" to sanitizeRules(config.appRules),
                 "matchRules" to sanitizeRules(config.matchRules),
@@ -266,6 +268,8 @@ class V2Repository(private val db: FirebaseFirestore) {
                 "rewardTitleId" to mission.rewardTitleId.trim().take(40),
                 "targetMatches" to mission.targetMatches.coerceIn(0L, 500L),
                 "targetKills" to mission.targetKills.coerceIn(0L, 5_000L),
+                "targetLevel" to mission.targetLevel.coerceIn(0L, 10_000L),
+                "targetXp" to mission.targetXp.coerceIn(0L, 10_000_000L),
                 "active" to mission.active,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -279,9 +283,6 @@ class V2Repository(private val db: FirebaseFirestore) {
 
     suspend fun claimMission(mission: MissionDoc, profile: UserProfile, settings: AppSettings): Result<String> = runCatching {
         val uid = requireUid()
-        require(profile.totalMatches >= mission.targetMatches && profile.totalKills >= mission.targetKills) {
-            "মিশন এখনো সম্পূর্ণ হয়নি! (${mission.targetMatches} ম্যাচ ও ${mission.targetKills} কিল প্রয়োজন)"
-        }
         val claimRef = userDoc(uid).collection("missionClaims").document(mission.id)
         val userRef = userDoc(uid)
         val lbRef = db.collection("publicLeaderboard").document(uid)
@@ -291,10 +292,25 @@ class V2Repository(private val db: FirebaseFirestore) {
                 throw IllegalStateException("এই মিশনের রিওয়ার্ড আগেই ক্লেইম করা হয়েছে!")
             }
             val uSnap = txn.get(userRef)
-            val oldXp = uSnap.getLong("xp") ?: 0L
-            val oldLevel = PlayerProgressionUtils.computeLevel(oldXp, settings.xpPerLevel)
+            val liveMatches = uSnap.getLong("totalMatches") ?: profile.totalMatches
+            val liveKills = uSnap.getLong("totalKills") ?: profile.totalKills
+            val oldXp = uSnap.getLong("xp") ?: profile.xp
+            val storedLevel = uSnap.getLong("level") ?: profile.level
+            val evaluation = PlayerProgressionUtils.evaluateMission(
+                mission = mission,
+                totalMatches = liveMatches,
+                totalKills = liveKills,
+                storedLevel = storedLevel,
+                xp = oldXp,
+                xpPerLevel = settings.xpPerLevel
+            )
+            if (!evaluation.eligible) {
+                throw IllegalStateException("মিশন এখনো সম্পূর্ণ হয়নি! (${evaluation.summaryBn})")
+            }
+
+            val oldLevel = evaluation.curLevel.toInt()
             val newXp = oldXp + mission.rewardXp
-            val newLevel = PlayerProgressionUtils.computeLevel(newXp, settings.xpPerLevel)
+            val newLevel = maxOf(oldLevel, PlayerProgressionUtils.computeLevel(newXp, settings.xpPerLevel))
             val levelUpBonus = if (newLevel > oldLevel) (newLevel - oldLevel) * settings.levelUpRewardBdt else 0L
 
             val curWinning = uSnap.getLong("winningBalance") ?: 0L

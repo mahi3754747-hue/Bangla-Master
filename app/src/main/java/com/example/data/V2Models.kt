@@ -96,6 +96,8 @@ data class MissionDoc(
     val rewardTitleId: String = "",
     val targetMatches: Long = 1L,
     val targetKills: Long = 0L,
+    val targetLevel: Long = 0L,
+    val targetXp: Long = 0L,
     val active: Boolean = true,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -177,6 +179,75 @@ object PlayerProgressionUtils {
     fun xpIntoCurrentLevel(xp: Long, xpPerLevel: Long): Long {
         val step = xpPerLevel.coerceAtLeast(50L)
         return xp % step
+    }
+
+    /**
+     * Reconciles stored profile level with level computed from live XP so players who leveled up
+     * via matches, spins, missions, or admin grants never appear stuck on a lower level.
+     */
+    fun effectiveLevel(storedLevel: Long, xp: Long, xpPerLevel: Long): Long {
+        val fromXp = computeLevel(xp, xpPerLevel).toLong()
+        return maxOf(storedLevel.coerceAtLeast(1L), fromXp)
+    }
+
+    data class MissionProgress(
+        val eligible: Boolean,
+        val progress: Float,
+        val curMatches: Long,
+        val curKills: Long,
+        val curLevel: Long,
+        val curXp: Long,
+        val hasAnyTarget: Boolean,
+        val summaryBn: String
+    )
+
+    fun evaluateMission(
+        mission: MissionDoc,
+        totalMatches: Long,
+        totalKills: Long,
+        storedLevel: Long,
+        xp: Long,
+        xpPerLevel: Long
+    ): MissionProgress {
+        val curLevel = effectiveLevel(storedLevel, xp, xpPerLevel)
+        val ratios = mutableListOf<Float>()
+        val parts = mutableListOf<String>()
+
+        if (mission.targetMatches > 0L) {
+            ratios += (totalMatches.toFloat() / mission.targetMatches.toFloat()).coerceIn(0f, 1f)
+            parts += "ম্যাচ: ${totalMatches.coerceAtMost(mission.targetMatches)}/${mission.targetMatches}"
+        }
+        if (mission.targetKills > 0L) {
+            ratios += (totalKills.toFloat() / mission.targetKills.toFloat()).coerceIn(0f, 1f)
+            parts += "কিল: ${totalKills.coerceAtMost(mission.targetKills)}/${mission.targetKills}"
+        }
+        if (mission.targetLevel > 0L) {
+            ratios += (curLevel.toFloat() / mission.targetLevel.toFloat()).coerceIn(0f, 1f)
+            parts += "লেভেল: ${curLevel.coerceAtMost(mission.targetLevel)}/${mission.targetLevel}"
+        }
+        if (mission.targetXp > 0L) {
+            ratios += (xp.toFloat() / mission.targetXp.toFloat()).coerceIn(0f, 1f)
+            parts += "XP: ${xp.coerceAtMost(mission.targetXp)}/${mission.targetXp}"
+        }
+
+        val matchesOk = totalMatches >= mission.targetMatches
+        val killsOk = totalKills >= mission.targetKills
+        val levelOk = curLevel >= mission.targetLevel
+        val xpOk = xp >= mission.targetXp
+        val eligible = matchesOk && killsOk && levelOk && xpOk
+        val overallProgress = if (ratios.isEmpty()) 1f else ratios.average().toFloat().coerceIn(0f, 1f)
+        val summary = if (parts.isEmpty()) "তাৎক্ষণিকভাবে ক্লেইমযোগ্য!" else parts.joinToString("  •  ")
+
+        return MissionProgress(
+            eligible = eligible,
+            progress = if (eligible) 1f else overallProgress,
+            curMatches = totalMatches,
+            curKills = totalKills,
+            curLevel = curLevel,
+            curXp = xp,
+            hasAnyTarget = parts.isNotEmpty(),
+            summaryBn = summary
+        )
     }
 
     fun formatCountdown(targetMillis: Long, nowMillis: Long): String {
