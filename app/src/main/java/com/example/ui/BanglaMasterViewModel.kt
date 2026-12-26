@@ -18,8 +18,12 @@ import com.example.data.MatchRegistration
 import com.example.data.MissionClaimDoc
 import com.example.data.MissionDoc
 import com.example.data.PublicLeaderboardDoc
+import com.example.data.PlanAnnotation
+import com.example.data.RotationPlanDoc
+import com.example.data.RotationPlanRepository
 import com.example.data.RulesConfig
 import com.example.data.SpinConfig
+import com.example.data.TacticalMap
 import com.example.data.SpinSegment
 import com.example.data.SquadTeamDoc
 import com.example.data.SupportMessage
@@ -86,6 +90,14 @@ sealed interface SubScreen {
     data object Gifts : SubScreen
     data object Rewards : SubScreen
     data object AppRules : SubScreen
+    data object RotationPlanHub : SubScreen
+    data class RotationPlanEditor(
+        val planId: String,
+        val map: TacticalMap,
+        val initialTitle: String,
+        val initialAnnotations: List<PlanAnnotation>,
+        val isNew: Boolean
+    ) : SubScreen
     data class ModeMatches(val mode: GameModeDoc) : SubScreen
     data class CategoryMatches(val category: GameCategory) : SubScreen
     data class MatchDetail(val tournament: Tournament) : SubScreen
@@ -94,7 +106,8 @@ sealed interface SubScreen {
 class BanglaMasterViewModel(
     private val repository: BanglaMasterRepository,
     private val v2Repo: V2Repository,
-    val currentUserId: String
+    val currentUserId: String,
+    private val rotationPlanRepo: RotationPlanRepository? = null
 ) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(AppTab.HOME)
@@ -225,6 +238,13 @@ class BanglaMasterViewModel(
     val myFreeTickets: StateFlow<List<FreeMatchTicketDoc>> =
         v2Repo.observeMyTickets(currentUserId)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val rotationPlans: StateFlow<List<RotationPlanDoc>> =
+        (rotationPlanRepo?.observePlans(currentUserId) ?: kotlinx.coroutines.flow.flowOf(emptyList()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val _isSavingRotationPlan = MutableStateFlow(false)
+    val isSavingRotationPlan: StateFlow<Boolean> = _isSavingRotationPlan.asStateFlow()
 
     fun observeMatchRoster(tournamentId: String) = v2Repo.observeMatchRoster(tournamentId)
 
@@ -773,6 +793,36 @@ class BanglaMasterViewModel(
             v2Repo.deleteNotification(notificationId)
                 .onSuccess { _events.tryEmit("নোটিফিকেশন ডিলিট হয়েছে।") }
                 .onFailure { err -> _events.tryEmit(err.message ?: "ডিলিট করা যায়নি") }
+        }
+    }
+
+    fun saveRotationPlan(
+        planId: String,
+        mapId: String,
+        title: String,
+        annotations: List<PlanAnnotation>,
+        isNew: Boolean,
+        isAuto: Boolean
+    ) {
+        val repo = rotationPlanRepo ?: return
+        viewModelScope.launch {
+            _isSavingRotationPlan.value = true
+            val result = repo.savePlan(currentUserId, planId, mapId, title, annotations, isNew)
+            _isSavingRotationPlan.value = false
+            result.onSuccess {
+                if (!isAuto) _events.tryEmit("Rotation Plan সেভ হয়েছে!")
+            }.onFailure { err ->
+                if (!isAuto) _events.tryEmit(err.message ?: "Rotation Plan সেভ করা যায়নি।")
+            }
+        }
+    }
+
+    fun deleteRotationPlan(planId: String) {
+        val repo = rotationPlanRepo ?: return
+        viewModelScope.launch {
+            repo.deletePlan(currentUserId, planId)
+                .onSuccess { _events.tryEmit("Rotation Plan ডিলিট হয়েছে।") }
+                .onFailure { err -> _events.tryEmit(err.message ?: "ডিলিট করা যায়নি।") }
         }
     }
 

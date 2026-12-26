@@ -99,6 +99,7 @@ fun RulesAgreementScreen(
         val active = rulesList.filter { it.title.isNotBlank() || it.body.isNotBlank() }
         if (active.isEmpty()) RulesConfig.defaultAppRules() else active
     }
+    val latestRules by androidx.compose.runtime.rememberUpdatedState(rules)
     var isSpeaking by remember { mutableStateOf(false) }
     val ttsSpeaker = remember(context) {
         RulesTtsSpeaker(context) { speaking -> isSpeaking = speaking }
@@ -176,7 +177,7 @@ fun RulesAgreementScreen(
                                 isSpeaking = false
                             } else {
                                 isSpeaking = true
-                                ttsSpeaker.speakRules(rules)
+                                ttsSpeaker.speakRules(latestRules)
                             }
                         },
                         modifier = Modifier

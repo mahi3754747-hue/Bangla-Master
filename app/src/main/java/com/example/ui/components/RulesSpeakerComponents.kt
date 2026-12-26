@@ -55,6 +55,7 @@ fun RulesSpeakerButton(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val latestRules by androidx.compose.runtime.rememberUpdatedState(rules)
     var isSpeaking by remember { mutableStateOf(false) }
     val tts = remember(context) {
         RulesTtsSpeaker(context) { speaking -> isSpeaking = speaking }
@@ -68,7 +69,7 @@ fun RulesSpeakerButton(
             if (isSpeaking) {
                 tts.stop()
             } else {
-                tts.speakRules(rules)
+                tts.speakRules(latestRules)
             }
         },
         modifier = modifier

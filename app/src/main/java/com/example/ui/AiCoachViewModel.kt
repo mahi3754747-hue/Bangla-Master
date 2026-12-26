@@ -8,6 +8,8 @@ import com.example.appCheckCooldownRemainingSeconds
 import com.example.getAppCheckDiagnostic
 import com.example.isAppCheckRateLimited
 import com.example.tryRefreshAppCheckTokenAsync
+import com.example.data.AppRuleItem
+import com.example.data.RulesConfig
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -177,10 +179,52 @@ class AiCoachViewModel : ViewModel() {
 
     private var lastFailedPromptByPersona = mutableMapOf<String, String>()
     private val modelCache = mutableMapOf<String, Pair<GenerativeModel, GenerativeModel>>()
+    private var liveRulesConfig: RulesConfig? = null
+
+    private fun formatRulesSection(label: String, list: List<AppRuleItem>): String {
+        val clean = list.filter { it.title.isNotBlank() || it.body.isNotBlank() }
+        if (clean.isEmpty()) return ""
+        return buildString {
+            appendLine("### $label")
+            clean.forEachIndexed { idx, item ->
+                val t = item.title.trim()
+                val b = item.body.trim()
+                appendLine("${idx + 1}. " + listOf(t, b).filter { it.isNotEmpty() }.joinToString(" — "))
+            }
+        }
+    }
+
+    /**
+     * Syncs the exact Admin-controlled rules from Firestore into the RULES_SUPPORT AI coach
+     * so the AI quotes ONLY the real rules configured by Admin instead of static defaults.
+     */
+    fun updateLiveRulesContext(config: RulesConfig) {
+        if (liveRulesConfig == config) return
+        liveRulesConfig = config
+        modelCache.remove(AiCoachPersona.RULES_SUPPORT.id)
+    }
+
+    private fun buildSystemPrompt(persona: AiCoachPersona): String {
+        if (persona != AiCoachPersona.RULES_SUPPORT) return persona.systemPrompt
+        val cfg = liveRulesConfig ?: return persona.systemPrompt
+        val officialRulesText = buildString {
+            appendLine(formatRulesSection("App Rules (অ্যাপের নিয়মাবলী)", cfg.appRules))
+            appendLine(formatRulesSection("Match Rules (ম্যাচের নিয়মাবলী)", cfg.matchRules))
+            appendLine(formatRulesSection("Room ID & Password Rules (রুম নিয়মাবলী)", cfg.roomRules))
+            appendLine(formatRulesSection("Fair Play Rules (ফেয়ার প্লে নিয়মাবলী)", cfg.fairPlayRules))
+            appendLine(formatRulesSection("Withdraw Rules (উইথড্র নিয়মাবলী)", cfg.withdrawRules))
+        }.trim()
+        return """
+            You are the official AI guide for Bangla Master Esports Tournament App.
+            STRICT RULE: Whenever a user asks about app rules, match rules, room rules, fair play rules, or withdraw rules, answer strictly using ONLY the EXACT official rules below (do NOT alter, invent, contradict, or replace any rule text with generic assumptions). Reply in the same language as the user (Bengali or English).
+
+            $officialRulesText
+        """.trimIndent()
+    }
 
     private fun modelsFor(persona: AiCoachPersona): Pair<GenerativeModel, GenerativeModel> =
         modelCache.getOrPut(persona.id) {
-            val sys = content { text(persona.systemPrompt) }
+            val sys = content { text(buildSystemPrompt(persona)) }
             val primary = Firebase.ai.generativeModel(
                 modelName = "gemini-4-hydrogen",
                 systemInstruction = sys,

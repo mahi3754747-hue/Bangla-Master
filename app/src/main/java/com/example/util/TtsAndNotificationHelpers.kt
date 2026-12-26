@@ -222,8 +222,13 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
     private val appContext = context.applicationContext
     private var tts: TextToSpeech? = null
     private var ready = false
-    private var pendingText: String? = null
+    private var pendingItems: List<String>? = null
     private var activeLastUtteranceId: String? = null
+    private var hasBanglaVoice = false
+    private var banglaLocale: Locale = Locale("bn", "BD")
+    private var hasEnglishVoice = false
+    private var englishLocale: Locale = Locale.US
+    private var warnedMissingBangla = false
 
     private fun notifySpeaking(speaking: Boolean) {
         mainHandler.post { onSpeakingChanged(speaking) }
@@ -233,26 +238,78 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
         onSpeakingChanged = listener
     }
 
-    init {
-        tts = TextToSpeech(appContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val bd = Locale("bn", "BD")
-                val res = tts?.setLanguage(bd)
-                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    val ind = Locale("bn", "IN")
-                    val res2 = tts?.setLanguage(ind)
-                    if (res2 == TextToSpeech.LANG_MISSING_DATA || res2 == TextToSpeech.LANG_NOT_SUPPORTED) {
-                        tts?.language = Locale.US
+    private fun containsBengali(text: String): Boolean =
+        text.any { ch -> ch in '\u0980'..'\u09FF' }
+
+    private fun isLocaleAvailable(engine: TextToSpeech, locale: Locale): Boolean {
+        val code = runCatching { engine.isLanguageAvailable(locale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        return code == TextToSpeech.LANG_AVAILABLE ||
+            code == TextToSpeech.LANG_COUNTRY_AVAILABLE ||
+            code == TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE
+    }
+
+    private fun detectInstalledLocales(engine: TextToSpeech) {
+        val bd = Locale("bn", "BD")
+        val bnIn = Locale("bn", "IN")
+        val bnAny = Locale("bn")
+        when {
+            isLocaleAvailable(engine, bd) -> { hasBanglaVoice = true; banglaLocale = bd }
+            isLocaleAvailable(engine, bnIn) -> { hasBanglaVoice = true; banglaLocale = bnIn }
+            isLocaleAvailable(engine, bnAny) -> { hasBanglaVoice = true; banglaLocale = bnAny }
+            else -> hasBanglaVoice = false
+        }
+
+        val enIn = Locale("en", "IN")
+        when {
+            isLocaleAvailable(engine, Locale.US) -> { hasEnglishVoice = true; englishLocale = Locale.US }
+            isLocaleAvailable(engine, enIn) -> { hasEnglishVoice = true; englishLocale = enIn }
+            isLocaleAvailable(engine, Locale.ENGLISH) -> { hasEnglishVoice = true; englishLocale = Locale.ENGLISH }
+            else -> hasEnglishVoice = false
+        }
+    }
+
+    private fun selectLocaleFor(engine: TextToSpeech, text: String): Boolean {
+        return if (containsBengali(text)) {
+            if (hasBanglaVoice) {
+                engine.language = banglaLocale
+                true
+            } else {
+                // Never read Bengali text through an English voice — that produces unrecognizable words.
+                if (!warnedMissingBangla) {
+                    warnedMissingBangla = true
+                    mainHandler.post {
+                        Toast.makeText(
+                            appContext,
+                            "ফোনে বাংলা ভয়েস (TTS) ডাউনলোড করা নেই। Settings > Text-to-speech থেকে Bangla (Bangladesh) ইনস্টল করুন।",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
-                tts?.setSpeechRate(0.92f)
-                tts?.setAudioAttributes(
+                false
+            }
+        } else {
+            if (hasEnglishVoice) {
+                engine.language = englishLocale
+            }
+            true
+        }
+    }
+
+    init {
+        tts = TextToSpeech(appContext) { status ->
+            val engine = tts
+            if (status == TextToSpeech.SUCCESS && engine != null) {
+                detectInstalledLocales(engine)
+                if (hasBanglaVoice) engine.language = banglaLocale
+                else if (hasEnglishVoice) engine.language = englishLocale
+                engine.setSpeechRate(0.92f)
+                engine.setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         notifySpeaking(true)
                     }
@@ -276,13 +333,13 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
                     }
                 })
                 ready = true
-                val queued = pendingText
-                pendingText = null
-                if (!queued.isNullOrBlank()) {
-                    mainHandler.post { speak(queued) }
+                val queued = pendingItems
+                pendingItems = null
+                if (!queued.isNullOrEmpty()) {
+                    mainHandler.post { speakSegments(queued) }
                 }
             } else {
-                pendingText = null
+                pendingItems = null
                 activeLastUtteranceId = null
                 notifySpeaking(false)
                 mainHandler.post {
@@ -292,11 +349,30 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
         }
     }
 
-    fun speak(text: String) {
+    private fun splitIntoSafeChunks(text: String, maxLen: Int): List<String> {
         val clean = text.trim()
-        if (clean.isBlank()) return
+        if (clean.isEmpty()) return emptyList()
+        if (clean.length <= maxLen) return listOf(clean)
+        val out = mutableListOf<String>()
+        var remaining = clean
+        while (remaining.length > maxLen) {
+            val cut = remaining.lastIndexOfAny(charArrayOf('।', '.', '\n', ',', ' '), startIndex = maxLen - 1)
+                .takeIf { it > maxLen / 2 } ?: (maxLen - 1)
+            out.add(remaining.substring(0, cut + 1).trim())
+            remaining = remaining.substring(cut + 1).trim()
+        }
+        if (remaining.isNotEmpty()) out.add(remaining)
+        return out
+    }
+
+    private fun speakSegments(segments: List<String>) {
+        val cleanSegments = segments.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanSegments.isEmpty()) {
+            notifySpeaking(false)
+            return
+        }
         if (!ready) {
-            pendingText = clean
+            pendingItems = cleanSegments
             notifySpeaking(true)
             return
         }
@@ -304,17 +380,36 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
             notifySpeaking(false)
             return
         }
-        val maxLen = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(3500).coerceAtLeast(400)
-        val chunks = if (clean.length <= maxLen) {
-            listOf(clean)
-        } else {
-            clean.chunked(maxLen - 40)
+        // Re-check installed voices if Bangla wasn't available earlier (user may have installed it)
+        if (!hasBanglaVoice && cleanSegments.any { containsBengali(it) }) {
+            detectInstalledLocales(engine)
         }
+        val maxLen = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(3500).coerceAtLeast(400)
+        val chunks = cleanSegments.flatMap { splitIntoSafeChunks(it, maxLen - 40) }
+        if (chunks.isEmpty()) {
+            notifySpeaking(false)
+            return
+        }
+
+        // Verify voice compatibility for the script before speaking
+        val combinedSample = chunks.joinToString(" ")
+        if (!selectLocaleFor(engine, combinedSample)) {
+            activeLastUtteranceId = null
+            notifySpeaking(false)
+            return
+        }
+
         val stamp = System.currentTimeMillis()
         activeLastUtteranceId = "bm_rules_${stamp}_${chunks.lastIndex}"
         notifySpeaking(true)
         var okCount = 0
         chunks.forEachIndexed { idx, chunk ->
+            // Switch locale per chunk when mixing Bengali & English rules
+            if (containsBengali(chunk) && hasBanglaVoice) {
+                engine.language = banglaLocale
+            } else if (!containsBengali(chunk) && hasEnglishVoice) {
+                engine.language = englishLocale
+            }
             val mode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
             val r = engine.speak(chunk, mode, null, "bm_rules_${stamp}_$idx")
             if (r == TextToSpeech.SUCCESS) okCount++
@@ -325,24 +420,36 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
         }
     }
 
+    fun speak(text: String) {
+        speakSegments(listOf(text))
+    }
+
+    /**
+     * Reads every rule strictly verbatim (exact Admin-written title & body, zero extra prefixes or fallbacks).
+     */
     fun speakRules(rules: List<com.example.data.AppRuleItem>) {
-        val script = rules
-            .filter { it.title.isNotBlank() || it.body.isNotBlank() }
-            .joinToString(". ") { item ->
-                listOf(item.title.trim(), item.body.trim()).filter { it.isNotEmpty() }.joinToString(": ")
+        val segments = rules.mapNotNull { item ->
+            val t = item.title.trim()
+            val b = item.body.trim()
+            when {
+                t.isNotEmpty() && b.isNotEmpty() -> "$t. $b"
+                t.isNotEmpty() -> t
+                b.isNotEmpty() -> b
+                else -> null
             }
-        speak(script)
+        }
+        speakSegments(segments)
     }
 
     fun stop() {
-        pendingText = null
+        pendingItems = null
         activeLastUtteranceId = null
         runCatching { tts?.stop() }
         notifySpeaking(false)
     }
 
     fun release() {
-        pendingText = null
+        pendingItems = null
         activeLastUtteranceId = null
         runCatching {
             tts?.stop()

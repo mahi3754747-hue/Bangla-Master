@@ -34,9 +34,11 @@ import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -96,6 +98,7 @@ fun HomeScreen(
     onMissionsClick: () -> Unit = {},
     onGiftsClick: () -> Unit = {},
     onRewardsClick: () -> Unit = {},
+    onRotationPlanClick: () -> Unit = {},
     unopenedGiftCount: Int = 0,
     topBannerUrl: String = "",
     topBannerLink: String = "",
@@ -409,6 +412,93 @@ fun HomeScreen(
             }
         }
 
+        // 3a. Rotation Plan — Free Fire Tactical Strategy Board Entry Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF071522),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(1.2.dp, Color(0xFF00B8FF).copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .clickable { onRotationPlanClick() }
+                    .testTag("home_rotation_plan_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(Color(0xFF071524), Color(0xFF0B273F))
+                            )
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF00B8FF).copy(alpha = 0.16f))
+                            .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Map,
+                            contentDescription = "Rotation Plan",
+                            tint = Color(0xFF00E5FF),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "NEW • TACTICAL BOARD",
+                            fontFamily = DisplayFontFamily,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF00E5FF),
+                            letterSpacing = 0.9.sp
+                        )
+                        Text(
+                            text = tr(lang, "Rotation Plan", "রোটেশন প্ল্যান"),
+                            fontFamily = DisplayFontFamily,
+                            fontSize = 16.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = tr(
+                                lang,
+                                "6 FF maps • Draw lanes, safe zones & share PNG",
+                                "৬টি ম্যাপ • লাইন, জোন ও মার্কার এঁকে শেয়ার করুন"
+                            ),
+                            fontSize = 11.sp,
+                            color = Color(0xFFB3D2EC),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF00B8FF)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = Color(0xFF03111C),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // 3b. Community Quick-Access Strip (Seasonal Rank, Squads, Pro Stats, Fair Play, Tickets)
         item {
             Row(
@@ -417,6 +507,12 @@ fun HomeScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                AssistChip(
+                    onClick = onRotationPlanClick,
+                    label = { Text(tr(lang, "Rotation Plan", "রোটেশন প্ল্যান"), fontWeight = FontWeight.Bold) },
+                    leadingIcon = { Icon(Icons.Rounded.Map, contentDescription = null, tint = Color(0xFF00B8FF), modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.testTag("home_rotation_plan_chip")
+                )
                 AssistChip(
                     onClick = onGiftsClick,
                     label = {

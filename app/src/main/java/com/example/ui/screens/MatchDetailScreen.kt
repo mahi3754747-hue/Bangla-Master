@@ -418,8 +418,7 @@ fun MatchDetailScreen(
                                             ttsSpeaker.stop()
                                             isSpeakingRules = false
                                         } else {
-                                            val text = activeMatchRules.joinToString(". ") { "${it.title}: ${it.body}" }
-                                            ttsSpeaker.speak(text)
+                                            ttsSpeaker.speakRules(activeMatchRules)
                                         }
                                     },
                                     modifier = Modifier.testTag("match_rules_tts_button")
@@ -693,8 +692,7 @@ fun MatchDetailScreen(
                                         if (isSpeakingRules) {
                                             ttsSpeaker.stop()
                                         } else {
-                                            val text = activeRoomRules.joinToString(". ") { "${it.title}: ${it.body}" }
-                                            ttsSpeaker.speak(text)
+                                            ttsSpeaker.speakRules(activeRoomRules)
                                         }
                                     },
                                     modifier = Modifier.testTag("room_rules_tts_button")

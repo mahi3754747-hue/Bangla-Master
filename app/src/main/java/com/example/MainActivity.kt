@@ -71,6 +71,7 @@ import com.example.data.AppLanguage
 import com.example.data.BanglaMasterRepository
 import com.example.data.PreferencesManager
 import com.example.data.PublicLeaderboardDoc
+import com.example.data.RotationPlanRepository
 import com.example.data.SkyPalette
 import com.example.data.SkySettings
 import com.example.data.SocialIds
@@ -123,6 +124,8 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.PublicProfileSheet
 import com.example.ui.screens.ResultsScreen
 import com.example.ui.screens.RewardsScreen
+import com.example.ui.screens.RotationPlanEditorScreen
+import com.example.ui.screens.RotationPlanHubScreen
 import com.example.ui.screens.RulesAgreementScreen
 import com.example.ui.screens.SeasonalRankingScreen
 import com.example.ui.screens.SplashScreen
@@ -360,7 +363,8 @@ private fun AuthenticatedArenaApp(
                 BanglaMasterViewModel(
                     repository = BanglaMasterRepository(db),
                     v2Repo = V2Repository(db),
-                    currentUserId = currentUserId
+                    currentUserId = currentUserId,
+                    rotationPlanRepo = RotationPlanRepository(db)
                 )
             }
         }
@@ -394,6 +398,9 @@ private fun AuthenticatedArenaApp(
     val spinConfig by viewModel.spinConfig.collectAsStateWithLifecycle()
     val tutorialsConfig by viewModel.tutorialsConfig.collectAsStateWithLifecycle()
     val rulesConfig by viewModel.rulesConfig.collectAsStateWithLifecycle()
+    LaunchedEffect(rulesConfig) {
+        aiViewModel.updateLiveRulesContext(rulesConfig)
+    }
     val gameModes by viewModel.gameModes.collectAsStateWithLifecycle()
     val tournaments by viewModel.tournaments.collectAsStateWithLifecycle()
     val topUpPackages by viewModel.topUpPackages.collectAsStateWithLifecycle()
@@ -406,6 +413,8 @@ private fun AuthenticatedArenaApp(
     val myMissionClaims by viewModel.myMissionClaims.collectAsStateWithLifecycle()
     val myGiftBoxes by viewModel.myGiftBoxes.collectAsStateWithLifecycle()
     val myFreeTickets by viewModel.myFreeTickets.collectAsStateWithLifecycle()
+    val rotationPlans by viewModel.rotationPlans.collectAsStateWithLifecycle()
+    val isSavingRotationPlan by viewModel.isSavingRotationPlan.collectAsStateWithLifecycle()
 
     val isOwner = remember(currentUserEmail) { AdminConfig.isOwnerEmail(currentUserEmail) }
     val isAdmin by remember(viewModel, currentUserEmail) {
@@ -882,6 +891,58 @@ private fun AuthenticatedArenaApp(
                     onBack = viewModel::closeSubScreen,
                     onAccept = {}
                 )
+                SubScreen.RotationPlanHub -> RotationPlanHubScreen(
+                    savedPlans = rotationPlans,
+                    onStartNewPlan = { map ->
+                        val existingCount = rotationPlans.count { it.mapId.equals(map.id, ignoreCase = true) } + 1
+                        viewModel.openSubScreen(
+                            SubScreen.RotationPlanEditor(
+                                planId = "${map.id}_${System.currentTimeMillis()}",
+                                map = map,
+                                initialTitle = "${map.displayName} PLAN #$existingCount",
+                                initialAnnotations = emptyList(),
+                                isNew = true
+                            )
+                        )
+                    },
+                    onOpenSavedPlan = { plan ->
+                        viewModel.openSubScreen(
+                            SubScreen.RotationPlanEditor(
+                                planId = plan.planId,
+                                map = plan.map,
+                                initialTitle = plan.title,
+                                initialAnnotations = plan.decodedAnnotations(),
+                                isNew = false
+                            )
+                        )
+                    },
+                    onDeletePlan = viewModel::deleteRotationPlan,
+                    onBack = viewModel::closeSubScreen
+                )
+                is SubScreen.RotationPlanEditor -> {
+                    var createdOnServer by remember(screen.planId) { mutableStateOf(!screen.isNew) }
+                    RotationPlanEditorScreen(
+                        planId = screen.planId,
+                        map = screen.map,
+                        initialTitle = screen.initialTitle,
+                        initialAnnotations = screen.initialAnnotations,
+                        isSaving = isSavingRotationPlan,
+                        onSavePlan = { title, items, isAuto ->
+                            val isNewFlag = !createdOnServer
+                            createdOnServer = true
+                            viewModel.saveRotationPlan(
+                                planId = screen.planId,
+                                mapId = screen.map.id,
+                                title = title,
+                                annotations = items,
+                                isNew = isNewFlag,
+                                isAuto = isAuto
+                            )
+                        },
+                        onToast = viewModel::showToast,
+                        onBack = { viewModel.openSubScreen(SubScreen.RotationPlanHub) }
+                    )
+                }
                 SubScreen.MissionsAndGifts -> MissionsAndGiftBoxScreen(
                     profile = profile,
                     settings = appSettings,
@@ -1079,6 +1140,7 @@ private fun AuthenticatedArenaApp(
                                         onMissionsClick = { viewModel.openSubScreen(SubScreen.Rewards) },
                                         onGiftsClick = { viewModel.openSubScreen(SubScreen.Gifts) },
                                         onRewardsClick = { viewModel.openSubScreen(SubScreen.Rewards) },
+                                        onRotationPlanClick = { viewModel.openSubScreen(SubScreen.RotationPlanHub) },
                                         unopenedGiftCount = myGiftBoxes.count { !it.opened },
                                         topBannerUrl = appSettings.topBannerUrl,
                                         topBannerLink = appSettings.topBannerLink,

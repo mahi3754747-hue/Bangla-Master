@@ -858,6 +858,31 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
 
+      // --- /users/{userId}/rotationPlans/{planId} ---
+      match /rotationPlans/{planId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+          isValidId(planId) &&
+          incoming().planId == planId &&
+          incoming().userId == userId &&
+          incoming().mapId in ['bermuda', 'purgatory', 'kalahari', 'nexterra', 'solara', 'alpine'] &&
+          incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 80 &&
+          incoming().annotationsJson is string && incoming().annotationsJson.size() <= 120000 &&
+          incoming().annotationCount is int && incoming().annotationCount >= 0 && incoming().annotationCount <= 500 &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId) &&
+          isValidId(planId) &&
+          incoming().planId == existing().planId &&
+          incoming().userId == existing().userId &&
+          incoming().mapId in ['bermuda', 'purgatory', 'kalahari', 'nexterra', 'solara', 'alpine'] &&
+          incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 80 &&
+          incoming().annotationsJson is string && incoming().annotationsJson.size() <= 120000 &&
+          incoming().annotationCount is int && incoming().annotationCount >= 0 && incoming().annotationCount <= 500 &&
+          isValidTimestamp(incoming().updatedAt);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
       // --- /users/{userId}/topupOrders/{orderId} ---
       match /topupOrders/{orderId} {
         allow get: if (isOwner(userId) || isAdmin()) && isValidId(orderId);
