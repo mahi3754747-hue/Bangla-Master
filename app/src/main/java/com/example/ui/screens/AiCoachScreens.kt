@@ -31,14 +31,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -74,6 +77,11 @@ import com.example.ui.components.primeShimmerSweep
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandViolet
 import com.example.ui.theme.DisplayFontFamily
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import com.example.util.RulesTtsSpeaker
 import kotlinx.coroutines.delay
 
 private fun iconForPersona(persona: AiCoachPersona): ImageVector = when (persona) {
@@ -255,16 +263,36 @@ fun AiChatScreen(
         aiViewModel.warmUpAppCheck()
     }
 
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var speakingBubbleId by remember { mutableStateOf<String?>(null) }
+    var loadingBubbleId by remember { mutableStateOf<String?>(null) }
+    val ttsSpeaker = remember(context) {
+        RulesTtsSpeaker(
+            context = context,
+            onSpeakingChanged = { speaking -> if (!speaking) speakingBubbleId = null },
+            onLoadingChanged = { loading -> if (!loading) loadingBubbleId = null }
+        )
+    }
+    DisposableEffect(ttsSpeaker) { onDispose { ttsSpeaker.shutdown() } }
+
     val allMessages by aiViewModel.messagesByPersona.collectAsStateWithLifecycle()
     val genState by aiViewModel.genState.collectAsStateWithLifecycle()
     val messages = allMessages[persona.id].orEmpty()
+    val isBusy = genState is AiGenState.Loading || genState is AiGenState.Streaming
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(messages.size, genState) {
-        val total = messages.size + if (genState is AiGenState.Streaming || genState is AiGenState.Loading) 1 else 0
-        if (total > 0) {
-            listState.animateScrollToItem(total - 1)
+    // Smooth animate only on new completed message counts; avoid cancelling scroll animations every token.
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
+    }
+    LaunchedEffect(genState is AiGenState.Loading, genState is AiGenState.Streaming) {
+        if (genState is AiGenState.Loading || genState is AiGenState.Streaming) {
+            val target = (messages.size).coerceAtLeast(0)
+            listState.scrollToItem(target)
         }
     }
 
@@ -305,13 +333,16 @@ fun AiChatScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Gemini Live Coach • বাংলা/English",
+                        text = "Bangla Master AI • বাংলা/English",
                         fontSize = 11.sp,
                         color = persona.accentHex,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                IconButton(onClick = { aiViewModel.clearChat(persona) }) {
+                IconButton(onClick = {
+                    ttsSpeaker.stop()
+                    aiViewModel.clearChat(persona)
+                }) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "Clear Chat")
                 }
             }
@@ -352,7 +383,27 @@ fun AiChatScreen(
             }
 
             items(messages, key = { it.id }) { bubble ->
-                AiChatMessageRow(bubble = bubble, accent = persona.accentHex)
+                AiChatMessageRow(
+                    bubble = bubble,
+                    accent = persona.accentHex,
+                    isSpeaking = speakingBubbleId == bubble.id,
+                    isLoadingAudio = loadingBubbleId == bubble.id,
+                    onCopy = {
+                        clipboard.setText(AnnotatedString(cleanAiMarkdown(bubble.text)))
+                        android.widget.Toast.makeText(context, "কপি হয়েছে!", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    onSpeakToggle = {
+                        if (speakingBubbleId == bubble.id || loadingBubbleId == bubble.id) {
+                            ttsSpeaker.stop()
+                            speakingBubbleId = null
+                            loadingBubbleId = null
+                        } else {
+                            speakingBubbleId = bubble.id
+                            loadingBubbleId = bubble.id
+                            ttsSpeaker.speak(cleanAiMarkdown(bubble.text))
+                        }
+                    }
+                )
             }
 
             when (val st = genState) {
@@ -370,7 +421,8 @@ fun AiChatScreen(
                 is AiGenState.Streaming -> item {
                     AiChatMessageRow(
                         bubble = AiChatBubble("streaming", false, st.text + " ▌"),
-                        accent = persona.accentHex
+                        accent = persona.accentHex,
+                        showActions = false
                     )
                 }
                 is AiGenState.Error -> item {
@@ -433,16 +485,20 @@ fun AiChatScreen(
             persona.quickPrompts.forEach { qp ->
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = if (isBusy) 0.55f else 1f),
                     modifier = Modifier
-                        .border(1.dp, persona.accentHex.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                        .border(
+                            1.dp,
+                            persona.accentHex.copy(alpha = if (isBusy) 0.25f else 0.5f),
+                            RoundedCornerShape(999.dp)
+                        )
                         .clip(RoundedCornerShape(999.dp))
-                        .clickable { aiViewModel.sendPrompt(qp) }
+                        .clickable(enabled = !isBusy) { aiViewModel.sendPrompt(qp) }
                 ) {
                     Text(
                         text = qp,
                         fontSize = 11.5.sp,
-                        color = persona.accentHex,
+                        color = persona.accentHex.copy(alpha = if (isBusy) 0.45f else 1f),
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
@@ -469,37 +525,76 @@ fun AiChatScreen(
                         .testTag("ai_chat_input")
                 )
                 Spacer(Modifier.width(8.dp))
-                val canSend = inputText.isNotBlank() && genState !is AiGenState.Loading && genState !is AiGenState.Streaming
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(if (canSend) persona.accentHex else MaterialTheme.colorScheme.outline)
-                        .clickable(enabled = canSend) {
-                            val toSend = inputText
-                            inputText = ""
-                            aiViewModel.sendPrompt(toSend)
-                        }
-                        .testTag("ai_chat_send"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = "Send",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
+                val canSend = inputText.isNotBlank() && !isBusy
+                if (isBusy) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error)
+                            .clickable { aiViewModel.cancelGeneration() }
+                            .testTag("ai_chat_stop"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.StopCircle,
+                            contentDescription = "উত্তর বন্ধ করুন",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (canSend) persona.accentHex else MaterialTheme.colorScheme.outline)
+                            .clickable(enabled = canSend) {
+                                val toSend = inputText
+                                inputText = ""
+                                aiViewModel.sendPrompt(toSend)
+                            }
+                            .testTag("ai_chat_send"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "Send",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+private fun cleanAiMarkdown(raw: String): String {
+    return raw
+        .replace(Regex("(?m)^#{1,6}\\s+"), "")
+        .replace("**", "")
+        .replace("__", "")
+        .replace("`", "")
+        .trim()
+}
+
 @Composable
-private fun AiChatMessageRow(bubble: AiChatBubble, accent: Color) {
-    Row(
+private fun AiChatMessageRow(
+    bubble: AiChatBubble,
+    accent: Color,
+    isSpeaking: Boolean = false,
+    isLoadingAudio: Boolean = false,
+    showActions: Boolean = !bubble.isUser,
+    onCopy: () -> Unit = {},
+    onSpeakToggle: () -> Unit = {}
+) {
+    val displayText = remember(bubble.text, bubble.isUser) {
+        if (bubble.isUser) bubble.text else cleanAiMarkdown(bubble.text)
+    }
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (bubble.isUser) Arrangement.End else Arrangement.Start
+        horizontalAlignment = if (bubble.isUser) Alignment.End else Alignment.Start
     ) {
         Surface(
             shape = RoundedCornerShape(
@@ -519,12 +614,50 @@ private fun AiChatMessageRow(bubble: AiChatBubble, accent: Color) {
                 )
         ) {
             Text(
-                text = bubble.text,
+                text = displayText,
                 color = if (bubble.isUser) Color.White else MaterialTheme.colorScheme.onSurface,
                 fontSize = 13.5.sp,
                 lineHeight = 20.sp,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             )
+        }
+        if (showActions && !bubble.isUser) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+            ) {
+                IconButton(
+                    onClick = onSpeakToggle,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    if (isLoadingAudio) {
+                        CircularProgressIndicator(
+                            color = accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (isSpeaking) Icons.Rounded.StopCircle else Icons.Rounded.VolumeUp,
+                            contentDescription = if (isSpeaking) "পড়া বন্ধ করুন" else "বাংলায় শুনুন",
+                            tint = if (isSpeaking) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onCopy,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = "কপি করুন",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
         }
     }
 }

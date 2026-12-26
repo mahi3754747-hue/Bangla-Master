@@ -27,7 +27,36 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.isAppCheckRateLimited
+import com.example.markAppCheckRateLimitedIfNeeded
+import com.google.firebase.Firebase
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.InlineDataPart
+import com.google.firebase.ai.type.PublicPreviewAPI
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseModality
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.SpeechConfig
+import com.google.firebase.ai.type.SpeechMetadata
+import com.google.firebase.ai.type.Voice
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.security.MessageDigest
 import java.util.Locale
 
 private const val ROOM_CHANNEL_ID = "bangla_master_room_alerts"
@@ -214,32 +243,64 @@ object RoomNotificationHelper {
 }
 
 /**
- * Lifecycle-safe Android TextToSpeech speaker used for App Rules, Match Rules & Room Rules read-aloud.
- * Queues speech if tapped before TTS engine finishes initializing and marshals callbacks to the main thread.
+ * Verbatim Bangla & English Rules voice speaker used across App Rules, Match Rules, Room Rules,
+ * Fair Play Rules, and Withdraw Rules.
+ *
+ * 1) For Bengali rules, synthesizes exact verbatim Bangla audio using Firebase AI Logic
+ *    `gemini-3.8-flash-lite-tts` (failover: `gemini-3.8-flash-tts`) with on-disk WAV caching so
+ *    every Android device plays natural Bangla even without a pre-installed phone TTS voice pack.
+ * 2) Falls back to on-device Android TextToSpeech when offline/unavailable, WITHOUT ever reading
+ *    Bengali script through an English voice.
  */
-class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean) -> Unit = {}) {
+class RulesTtsSpeaker(
+    context: Context,
+    private var onSpeakingChanged: (Boolean) -> Unit = {},
+    private var onLoadingChanged: (Boolean) -> Unit = {}
+) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var cloudJob: Job? = null
+    private var mediaPlayer: MediaPlayer? = null
+
     private var tts: TextToSpeech? = null
     private var ready = false
-    private var pendingItems: List<String>? = null
+    private var pendingLocalItems: List<String>? = null
     private var activeLastUtteranceId: String? = null
     private var hasBanglaVoice = false
     private var banglaLocale: Locale = Locale("bn", "BD")
     private var hasEnglishVoice = false
     private var englishLocale: Locale = Locale.US
     private var warnedMissingBangla = false
+    private var activeGenerationId = 0L
+
+    private val cacheDir: File by lazy {
+        File(appContext.cacheDir, "rules_tts_wav").apply { mkdirs() }
+    }
 
     private fun notifySpeaking(speaking: Boolean) {
         mainHandler.post { onSpeakingChanged(speaking) }
+    }
+
+    private fun notifyLoading(loading: Boolean) {
+        mainHandler.post { onLoadingChanged(loading) }
     }
 
     fun setOnSpeakingChangedListener(listener: (Boolean) -> Unit) {
         onSpeakingChanged = listener
     }
 
+    fun setOnLoadingChangedListener(listener: (Boolean) -> Unit) {
+        onLoadingChanged = listener
+    }
+
     private fun containsBengali(text: String): Boolean =
         text.any { ch -> ch in '\u0980'..'\u09FF' }
+
+    private fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }.take(28)
+    }
 
     private fun isLocaleAvailable(engine: TextToSpeech, locale: Locale): Boolean {
         val code = runCatching { engine.isLanguageAvailable(locale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
@@ -268,34 +329,8 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
         }
     }
 
-    private fun selectLocaleFor(engine: TextToSpeech, text: String): Boolean {
-        return if (containsBengali(text)) {
-            if (hasBanglaVoice) {
-                engine.language = banglaLocale
-                true
-            } else {
-                // Never read Bengali text through an English voice — that produces unrecognizable words.
-                if (!warnedMissingBangla) {
-                    warnedMissingBangla = true
-                    mainHandler.post {
-                        Toast.makeText(
-                            appContext,
-                            "ফোনে বাংলা ভয়েস (TTS) ডাউনলোড করা নেই। Settings > Text-to-speech থেকে Bangla (Bangladesh) ইনস্টল করুন।",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-                false
-            }
-        } else {
-            if (hasEnglishVoice) {
-                engine.language = englishLocale
-            }
-            true
-        }
-    }
-
-    init {
+    private fun ensureLocalTtsInitialized() {
+        if (tts != null) return
         tts = TextToSpeech(appContext) { status ->
             val engine = tts
             if (status == TextToSpeech.SUCCESS && engine != null) {
@@ -311,12 +346,14 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
                 )
                 engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
+                        notifyLoading(false)
                         notifySpeaking(true)
                     }
 
                     override fun onDone(utteranceId: String?) {
                         if (utteranceId == null || utteranceId == activeLastUtteranceId) {
                             activeLastUtteranceId = null
+                            notifyLoading(false)
                             notifySpeaking(false)
                         }
                     }
@@ -324,29 +361,33 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
                         activeLastUtteranceId = null
+                        notifyLoading(false)
                         notifySpeaking(false)
                     }
 
                     override fun onError(utteranceId: String?, errorCode: Int) {
                         activeLastUtteranceId = null
+                        notifyLoading(false)
                         notifySpeaking(false)
                     }
                 })
                 ready = true
-                val queued = pendingItems
-                pendingItems = null
+                val queued = pendingLocalItems
+                pendingLocalItems = null
                 if (!queued.isNullOrEmpty()) {
-                    mainHandler.post { speakSegments(queued) }
+                    mainHandler.post { speakLocalSegments(queued) }
                 }
             } else {
-                pendingItems = null
+                pendingLocalItems = null
                 activeLastUtteranceId = null
+                notifyLoading(false)
                 notifySpeaking(false)
-                mainHandler.post {
-                    Toast.makeText(appContext, "ফোনের ভয়েস ইঞ্জিন (TTS) চালু নেই।", Toast.LENGTH_SHORT).show()
-                }
             }
         }
+    }
+
+    init {
+        ensureLocalTtsInitialized()
     }
 
     private fun splitIntoSafeChunks(text: String, maxLen: Int): List<String> {
@@ -365,51 +406,226 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
         return out
     }
 
-    private fun speakSegments(segments: List<String>) {
-        val cleanSegments = segments.map { it.trim() }.filter { it.isNotEmpty() }
+    private fun isTransientCloudError(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        val msg = e.message.orEmpty().lowercase()
+        if ("app check" in msg || "403" in msg || "400" in msg || "401" in msg) return false
+        return e is ServerException && (
+            "429" in msg || "503" in msg || "504" in msg ||
+                "overloaded" in msg || "unavailable" in msg || "high demand" in msg ||
+                "quota" in msg || "timeout" in msg || "deadline" in msg
+            )
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    private suspend fun synthesizeBanglaWavBytes(transcript: String): ByteArray {
+        val config = generationConfig {
+            responseModalities = listOf(ResponseModality.AUDIO)
+            speechConfig = SpeechConfig(
+                voice = Voice("Kore"),
+                languageCode = "bn-IN"
+            )
+        }
+        val prompt = content {
+            text(
+                text = transcript,
+                speechMetadata = SpeechMetadata(style = "clear, calm, natural Bangladeshi Bengali announcer")
+            )
+        }
+
+        suspend fun callModel(modelName: String): ByteArray {
+            val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+                modelName = modelName,
+                generationConfig = config
+            )
+            val response = model.generateContent(prompt)
+            val part = response.candidates.firstOrNull()?.content?.parts?.firstOrNull { it is InlineDataPart }
+            if (part is InlineDataPart && part.inlineData.isNotEmpty()) {
+                return part.inlineData
+            }
+            error("Empty audio response from $modelName")
+        }
+
+        try {
+            return withTimeout(18_000L) { callModel("gemini-3.8-flash-lite-tts") }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w("RulesTtsSpeaker", "Primary TTS model timed out; trying gemini-3.8-flash-tts", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientCloudError(e)) throw e
+            Log.w("RulesTtsSpeaker", "Primary TTS model hit transient error; trying gemini-3.8-flash-tts", e)
+        }
+        return withTimeout(26_000L) { callModel("gemini-3.8-flash-tts") }
+    }
+
+    private fun playWavFile(file: File, genId: Long) {
+        stopMediaPlayerOnly()
+        runCatching {
+            val player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setDataSource(file.absolutePath)
+                setOnPreparedListener { mp ->
+                    if (genId != activeGenerationId) {
+                        runCatching { mp.release() }
+                        return@setOnPreparedListener
+                    }
+                    notifyLoading(false)
+                    notifySpeaking(true)
+                    mp.start()
+                }
+                setOnCompletionListener {
+                    if (genId == activeGenerationId) {
+                        stopMediaPlayerOnly()
+                        notifyLoading(false)
+                        notifySpeaking(false)
+                    }
+                }
+                setOnErrorListener { _, _, _ ->
+                    if (genId == activeGenerationId) {
+                        stopMediaPlayerOnly()
+                        notifyLoading(false)
+                        notifySpeaking(false)
+                        Toast.makeText(appContext, "বাংলা অডিও প্লে করা যায়নি।", Toast.LENGTH_SHORT).show()
+                    }
+                    true
+                }
+                prepareAsync()
+            }
+            mediaPlayer = player
+        }.onFailure { err ->
+            Log.e("RulesTtsSpeaker", "Failed to play WAV file", err)
+            if (genId == activeGenerationId) {
+                stopMediaPlayerOnly()
+                notifyLoading(false)
+                notifySpeaking(false)
+            }
+        }
+    }
+
+    private fun stopMediaPlayerOnly() {
+        runCatching {
+            mediaPlayer?.stop()
+        }
+        runCatching {
+            mediaPlayer?.release()
+        }
+        mediaPlayer = null
+    }
+
+    /**
+     * Plays exact Bengali rules via cached Gemini 3.8 Flash TTS (works even when the phone has no
+     * Bangla TTS voice pack installed), falling back cleanly to on-device Bangla TTS if available.
+     */
+    private fun speakBanglaCloudFirst(cleanSegments: List<String>) {
+        val genId = ++activeGenerationId
+        val transcript = cleanSegments.joinToString("\n").take(3200)
+        val cacheFile = File(cacheDir, "bn_${sha256Hex("v38_kore_bn_$transcript")}.wav")
+
+        notifyLoading(true)
+        notifySpeaking(true)
+
+        cloudJob?.cancel()
+        cloudJob = scope.launch {
+            if (cacheFile.exists() && cacheFile.length() > 128L) {
+                if (genId == activeGenerationId) {
+                    playWavFile(cacheFile, genId)
+                }
+                return@launch
+            }
+
+            if (!isAppCheckRateLimited()) {
+                try {
+                    val wavBytes = withContext(Dispatchers.IO) {
+                        val bytes = synthesizeBanglaWavBytes(transcript)
+                        runCatching {
+                            val tmp = File(cacheDir, "${cacheFile.name}.tmp")
+                            tmp.writeBytes(bytes)
+                            tmp.renameTo(cacheFile)
+                        }
+                        bytes
+                    }
+                    if (genId != activeGenerationId) return@launch
+                    warnedMissingBangla = false
+                    val playFile = if (cacheFile.exists() && cacheFile.length() > 128L) {
+                        cacheFile
+                    } else {
+                        File(cacheDir, "bn_last.wav").apply { writeBytes(wavBytes) }
+                    }
+                    playWavFile(playFile, genId)
+                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    markAppCheckRateLimitedIfNeeded(e.message)
+                    Log.w("RulesTtsSpeaker", "Cloud Bangla TTS failed; checking local Bangla voice", e)
+                }
+            }
+
+            if (genId != activeGenerationId) return@launch
+
+            // Fallback strictly to on-device Bangla voice ONLY (never English voice for Bengali rules!)
+            notifyLoading(false)
+            if (!speakLocalSegments(cleanSegments)) {
+                notifySpeaking(false)
+                Toast.makeText(
+                    appContext,
+                    "বাংলা ভয়েস চালু করতে ইন্টারনেট সংযোগ রাখুন অথবা Settings > Text-to-speech থেকে Bangla (Bangladesh) ইনস্টল করুন।",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun speakLocalSegments(cleanSegments: List<String>): Boolean {
         if (cleanSegments.isEmpty()) {
+            notifyLoading(false)
             notifySpeaking(false)
-            return
+            return false
         }
+        ensureLocalTtsInitialized()
         if (!ready) {
-            pendingItems = cleanSegments
+            pendingLocalItems = cleanSegments
             notifySpeaking(true)
-            return
+            return true
         }
-        val engine = tts ?: run {
-            notifySpeaking(false)
-            return
-        }
-        // Re-check installed voices if Bangla wasn't available earlier (user may have installed it)
-        if (!hasBanglaVoice && cleanSegments.any { containsBengali(it) }) {
+        val engine = tts ?: return false
+
+        val hasBengaliScript = cleanSegments.any { containsBengali(it) }
+        if (hasBengaliScript && !hasBanglaVoice) {
             detectInstalledLocales(engine)
         }
+
+        if (hasBengaliScript) {
+            if (!hasBanglaVoice) {
+                return false
+            }
+            // Set ONCE for the whole batch to avoid async queue language-override races!
+            engine.language = banglaLocale
+        } else if (hasEnglishVoice) {
+            engine.language = englishLocale
+        }
+
         val maxLen = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(3500).coerceAtLeast(400)
         val chunks = cleanSegments.flatMap { splitIntoSafeChunks(it, maxLen - 40) }
         if (chunks.isEmpty()) {
+            notifyLoading(false)
             notifySpeaking(false)
-            return
-        }
-
-        // Verify voice compatibility for the script before speaking
-        val combinedSample = chunks.joinToString(" ")
-        if (!selectLocaleFor(engine, combinedSample)) {
-            activeLastUtteranceId = null
-            notifySpeaking(false)
-            return
+            return false
         }
 
         val stamp = System.currentTimeMillis()
         activeLastUtteranceId = "bm_rules_${stamp}_${chunks.lastIndex}"
+        notifyLoading(false)
         notifySpeaking(true)
         var okCount = 0
         chunks.forEachIndexed { idx, chunk ->
-            // Switch locale per chunk when mixing Bengali & English rules
-            if (containsBengali(chunk) && hasBanglaVoice) {
-                engine.language = banglaLocale
-            } else if (!containsBengali(chunk) && hasEnglishVoice) {
-                engine.language = englishLocale
-            }
             val mode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
             val r = engine.speak(chunk, mode, null, "bm_rules_${stamp}_$idx")
             if (r == TextToSpeech.SUCCESS) okCount++
@@ -417,6 +633,26 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
         if (okCount == 0) {
             activeLastUtteranceId = null
             notifySpeaking(false)
+            return false
+        }
+        return true
+    }
+
+    private fun speakSegments(segments: List<String>) {
+        stop()
+        val cleanSegments = segments.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanSegments.isEmpty()) {
+            notifyLoading(false)
+            notifySpeaking(false)
+            return
+        }
+        if (cleanSegments.any { containsBengali(it) }) {
+            speakBanglaCloudFirst(cleanSegments)
+        } else {
+            if (!speakLocalSegments(cleanSegments)) {
+                notifyLoading(false)
+                notifySpeaking(false)
+            }
         }
     }
 
@@ -432,7 +668,7 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
             val t = item.title.trim()
             val b = item.body.trim()
             when {
-                t.isNotEmpty() && b.isNotEmpty() -> "$t. $b"
+                t.isNotEmpty() && b.isNotEmpty() -> "$t। $b"
                 t.isNotEmpty() -> t
                 b.isNotEmpty() -> b
                 else -> null
@@ -442,21 +678,33 @@ class RulesTtsSpeaker(context: Context, private var onSpeakingChanged: (Boolean)
     }
 
     fun stop() {
-        pendingItems = null
+        activeGenerationId++
+        cloudJob?.cancel()
+        cloudJob = null
+        pendingLocalItems = null
         activeLastUtteranceId = null
+        stopMediaPlayerOnly()
         runCatching { tts?.stop() }
+        notifyLoading(false)
         notifySpeaking(false)
     }
 
     fun release() {
-        pendingItems = null
+        activeGenerationId++
+        cloudJob?.cancel()
+        cloudJob = null
+        pendingLocalItems = null
         activeLastUtteranceId = null
+        stopMediaPlayerOnly()
         runCatching {
             tts?.stop()
             tts?.shutdown()
         }
         tts = null
         ready = false
+        scope.cancel()
+        notifyLoading(false)
+        notifySpeaking(false)
     }
 
     fun shutdown() = release()

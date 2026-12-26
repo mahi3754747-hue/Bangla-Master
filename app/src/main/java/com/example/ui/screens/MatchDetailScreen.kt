@@ -130,9 +130,14 @@ fun MatchDetailScreen(
     var activeTab by remember { mutableIntStateOf(0) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var isSpeakingRules by remember { mutableStateOf(false) }
+    var isLoadingRulesTts by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val ttsSpeaker = remember(context) {
-        RulesTtsSpeaker(context) { speaking -> isSpeakingRules = speaking }
+        RulesTtsSpeaker(
+            context = context,
+            onSpeakingChanged = { speaking -> isSpeakingRules = speaking },
+            onLoadingChanged = { loading -> isLoadingRulesTts = loading }
+        )
     }
     DisposableEffect(ttsSpeaker) { onDispose { ttsSpeaker.shutdown() } }
 
@@ -414,20 +419,29 @@ fun MatchDetailScreen(
                                 )
                                 IconButton(
                                     onClick = {
-                                        if (isSpeakingRules) {
+                                        if (isSpeakingRules || isLoadingRulesTts) {
                                             ttsSpeaker.stop()
                                             isSpeakingRules = false
+                                            isLoadingRulesTts = false
                                         } else {
                                             ttsSpeaker.speakRules(activeMatchRules)
                                         }
                                     },
                                     modifier = Modifier.testTag("match_rules_tts_button")
                                 ) {
-                                    Icon(
-                                        imageVector = if (isSpeakingRules) Icons.Filled.StopCircle else Icons.Filled.VolumeUp,
-                                        contentDescription = "ম্যাচের নিয়ম পড়ে শোনান",
-                                        tint = if (isSpeakingRules) EsportsGold else EsportsEmerald
-                                    )
+                                    if (isLoadingRulesTts) {
+                                        CircularProgressIndicator(
+                                            color = EsportsGold,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = if (isSpeakingRules) Icons.Filled.StopCircle else Icons.Filled.VolumeUp,
+                                            contentDescription = "ম্যাচের নিয়ম বাংলায় পড়ে শোনান",
+                                            tint = if (isSpeakingRules) EsportsGold else EsportsEmerald
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -689,19 +703,29 @@ fun MatchDetailScreen(
                                 )
                                 IconButton(
                                     onClick = {
-                                        if (isSpeakingRules) {
+                                        if (isSpeakingRules || isLoadingRulesTts) {
                                             ttsSpeaker.stop()
+                                            isSpeakingRules = false
+                                            isLoadingRulesTts = false
                                         } else {
                                             ttsSpeaker.speakRules(activeRoomRules)
                                         }
                                     },
                                     modifier = Modifier.testTag("room_rules_tts_button")
                                 ) {
-                                    Icon(
-                                        imageVector = if (isSpeakingRules) Icons.Filled.StopCircle else Icons.Filled.VolumeUp,
-                                        contentDescription = "রুমের নিয়ম পড়ে শোনান",
-                                        tint = if (isSpeakingRules) EsportsGold else EsportsEmerald
-                                    )
+                                    if (isLoadingRulesTts) {
+                                        CircularProgressIndicator(
+                                            color = EsportsGold,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = if (isSpeakingRules) Icons.Filled.StopCircle else Icons.Filled.VolumeUp,
+                                            contentDescription = "রুমের নিয়ম বাংলায় পড়ে শোনান",
+                                            tint = if (isSpeakingRules) EsportsGold else EsportsEmerald
+                                        )
+                                    }
                                 }
                             }
                         }

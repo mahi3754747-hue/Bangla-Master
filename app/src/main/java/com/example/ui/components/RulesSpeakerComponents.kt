@@ -57,8 +57,13 @@ fun RulesSpeakerButton(
     val context = LocalContext.current
     val latestRules by androidx.compose.runtime.rememberUpdatedState(rules)
     var isSpeaking by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
     val tts = remember(context) {
-        RulesTtsSpeaker(context) { speaking -> isSpeaking = speaking }
+        RulesTtsSpeaker(
+            context = context,
+            onSpeakingChanged = { speaking -> isSpeaking = speaking },
+            onLoadingChanged = { loading -> isLoading = loading }
+        )
     }
     DisposableEffect(tts) {
         onDispose { tts.shutdown() }
@@ -66,7 +71,7 @@ fun RulesSpeakerButton(
 
     IconButton(
         onClick = {
-            if (isSpeaking) {
+            if (isSpeaking || isLoading) {
                 tts.stop()
             } else {
                 tts.speakRules(latestRules)
@@ -76,17 +81,25 @@ fun RulesSpeakerButton(
             .size(48.dp)
             .clip(CircleShape)
             .background(
-                if (isSpeaking) activeColor.copy(alpha = 0.22f)
+                if (isSpeaking || isLoading) activeColor.copy(alpha = 0.22f)
                 else accentColor.copy(alpha = 0.14f)
             )
             .testTag(testTag)
     ) {
-        Icon(
-            imageVector = if (isSpeaking) Icons.Rounded.StopCircle else Icons.Rounded.VolumeUp,
-            contentDescription = if (isSpeaking) "নিয়ম পড়া বন্ধ করুন" else "নিয়মাবলী পড়ে শোনান",
-            tint = if (isSpeaking) activeColor else accentColor,
-            modifier = Modifier.size(22.dp)
-        )
+        if (isLoading) {
+            androidx.compose.material3.CircularProgressIndicator(
+                color = activeColor,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp)
+            )
+        } else {
+            Icon(
+                imageVector = if (isSpeaking) Icons.Rounded.StopCircle else Icons.Rounded.VolumeUp,
+                contentDescription = if (isSpeaking) "নিয়ম পড়া বন্ধ করুন" else "নিয়মাবলী বাংলায় পড়ে শোনান",
+                tint = if (isSpeaking) activeColor else accentColor,
+                modifier = Modifier.size(22.dp)
+            )
+        }
     }
 }
 

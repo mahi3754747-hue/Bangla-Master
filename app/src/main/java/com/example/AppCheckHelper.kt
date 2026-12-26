@@ -17,8 +17,8 @@ private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_S
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 // Prevent hammering Firebase App Check / reCAPTCHA Enterprise and triggering "Too many attempts."
-private const val MIN_FORCE_REFRESH_INTERVAL_MS = 60_000L
-private const val RATE_LIMIT_BACKOFF_MS = 90_000L
+private const val MIN_FORCE_REFRESH_INTERVAL_MS = 30_000L
+private const val RATE_LIMIT_BACKOFF_MS = 60_000L
 
 @Volatile
 private var lastAppCheckDiagnostic: String = "Not initialized"
@@ -32,6 +32,16 @@ private var rateLimitedUntilElapsedMs: Long = 0L
 fun getAppCheckDiagnostic(): String = lastAppCheckDiagnostic
 
 fun isAppCheckRateLimited(): Boolean = SystemClock.elapsedRealtime() < rateLimitedUntilElapsedMs
+
+fun markAppCheckRateLimitedIfNeeded(rawError: String?) {
+    val msg = rawError.orEmpty()
+    if (msg.contains("too many attempts", ignoreCase = true) ||
+        (msg.contains("app check", ignoreCase = true) && (msg.contains("quota", ignoreCase = true) || msg.contains("429")))
+    ) {
+        rateLimitedUntilElapsedMs = SystemClock.elapsedRealtime() + RATE_LIMIT_BACKOFF_MS
+        lastAppCheckDiagnostic = "Rate limited (wait ${appCheckCooldownRemainingSeconds()}s)"
+    }
+}
 
 fun appCheckCooldownRemainingSeconds(): Int {
     val remMs = rateLimitedUntilElapsedMs - SystemClock.elapsedRealtime()

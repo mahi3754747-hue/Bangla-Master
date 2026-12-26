@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.ManageAccounts
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Remove
@@ -160,7 +161,8 @@ fun ProfileScreen(
     onCopyUserId: (String) -> Unit = {},
     onVisitPlayer: (PublicLeaderboardDoc) -> Unit = {},
     onOpenSkyEditor: () -> Unit = {},
-    onOpenAppRules: () -> Unit = {}
+    onOpenAppRules: () -> Unit = {},
+    onRotationPlanClick: () -> Unit = {}
 ) {
     val isDark = LocalBmIsDark.current
     val lang = LocalBmLanguage.current
@@ -879,6 +881,20 @@ fun ProfileScreen(
                 ),
                 onClick = onRewardsClick,
                 testTag = "profile_rewards_row"
+            )
+        }
+        item {
+            ProfileMenuRow(
+                icon = Icons.Rounded.Map,
+                iconBg = Color(0xFF0284C7),
+                title = tr(lang, "Rotation Mode (Tactical Maps)", "রোটেশন মোড (ট্যাকটিক্যাল ম্যাপ)"),
+                subtitle = tr(
+                    lang,
+                    "Draw rotation lanes, safe zones & markers on 6 FF maps.",
+                    "৬টি ফ্রি ফায়ার ম্যাপে রোটেশন প্ল্যান ও জোন আঁকুন"
+                ),
+                onClick = onRotationPlanClick,
+                testTag = "profile_rotation_plan_row"
             )
         }
 

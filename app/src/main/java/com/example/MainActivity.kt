@@ -1249,7 +1249,8 @@ private fun AuthenticatedArenaApp(
                                         onCopyUserId = { id -> copyText("User ID", id) },
                                         onVisitPlayer = { target -> inspectedPlayer = target },
                                         onOpenSkyEditor = { showSkyEditor = true },
-                                        onOpenAppRules = { viewModel.openSubScreen(SubScreen.AppRules) }
+                                        onOpenAppRules = { viewModel.openSubScreen(SubScreen.AppRules) },
+                                        onRotationPlanClick = { viewModel.openSubScreen(SubScreen.RotationPlanHub) }
                                     )
                                 }
                             }

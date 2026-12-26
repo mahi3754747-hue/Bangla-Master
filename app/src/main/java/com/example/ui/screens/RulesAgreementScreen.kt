@@ -101,8 +101,13 @@ fun RulesAgreementScreen(
     }
     val latestRules by androidx.compose.runtime.rememberUpdatedState(rules)
     var isSpeaking by remember { mutableStateOf(false) }
+    var isLoadingTts by remember { mutableStateOf(false) }
     val ttsSpeaker = remember(context) {
-        RulesTtsSpeaker(context) { speaking -> isSpeaking = speaking }
+        RulesTtsSpeaker(
+            context = context,
+            onSpeakingChanged = { speaking -> isSpeaking = speaking },
+            onLoadingChanged = { loading -> isLoadingTts = loading }
+        )
     }
     DisposableEffect(ttsSpeaker) {
         onDispose { ttsSpeaker.shutdown() }
@@ -165,16 +170,17 @@ fun RulesAgreementScreen(
                             )
                         }
                         Text(
-                            text = "শুনতে ডানপাশের স্পিকার আইকনে চাপুন",
+                            text = "বাংলায় শুনতে ডানপাশের স্পিকার আইকনে চাপুন",
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     IconButton(
                         onClick = {
-                            if (isSpeaking) {
+                            if (isSpeaking || isLoadingTts) {
                                 ttsSpeaker.stop()
                                 isSpeaking = false
+                                isLoadingTts = false
                             } else {
                                 isSpeaking = true
                                 ttsSpeaker.speakRules(latestRules)
@@ -183,15 +189,23 @@ fun RulesAgreementScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(if (isSpeaking) BrandTeal.copy(alpha = 0.16f) else BrandBlue.copy(alpha = 0.12f))
+                            .background(if (isSpeaking || isLoadingTts) BrandTeal.copy(alpha = 0.16f) else BrandBlue.copy(alpha = 0.12f))
                             .testTag("rules_tts_speaker_button")
                     ) {
-                        Icon(
-                            imageVector = if (isSpeaking) Icons.Rounded.StopCircle else Icons.Rounded.VolumeUp,
-                            contentDescription = if (isSpeaking) "নিয়ম পড়া বন্ধ করুন" else "নিয়মাবলী পড়ে শোনান",
-                            tint = if (isSpeaking) BrandTeal else BrandBlue,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        if (isLoadingTts) {
+                            CircularProgressIndicator(
+                                color = BrandTeal,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isSpeaking) Icons.Rounded.StopCircle else Icons.Rounded.VolumeUp,
+                                contentDescription = if (isSpeaking) "নিয়ম পড়া বন্ধ করুন" else "নিয়মাবলী বাংলায় পড়ে শোনান",
+                                tint = if (isSpeaking) BrandTeal else BrandBlue,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                     }
                 }
             }

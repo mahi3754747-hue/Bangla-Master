@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.DefaultPresets
 import com.example.data.GameModeDoc
 import com.example.data.TournamentDoc
@@ -372,6 +373,102 @@ fun HomeScreen(
             }
         }
 
+        // 2b. Rotation Mode — Prominently surfaced above the fold with real Bermuda map art
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF071522),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+                    .clickable { onRotationPlanClick() }
+                    .testTag("home_rotation_plan_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(Color(0xFF061524), Color(0xFF0B2A45), Color(0xFF0D3A5C))
+                            )
+                        )
+                        .primeShimmerSweep(durationMillis = 3200, pauseFraction = 0.45f, shimmerAlpha = 0.25f, cornerRadius = 18.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.2.dp, Color(0xFF00E5FF).copy(alpha = 0.75f), RoundedCornerShape(12.dp))
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.map_bermuda),
+                            contentDescription = "Rotation Plan Map Preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFF00E5FF).copy(alpha = 0.2f),
+                            modifier = Modifier.border(0.8.dp, Color(0xFF00E5FF).copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                        ) {
+                            Text(
+                                text = "NEW MODE • ROTATION",
+                                fontFamily = DisplayFontFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF00E5FF),
+                                letterSpacing = 0.8.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = tr(lang, "Rotation Mode (Plan)", "রোটেশন মোড (প্ল্যান)"),
+                            fontFamily = DisplayFontFamily,
+                            fontSize = 16.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = tr(
+                                lang,
+                                "6 FF maps • Draw routes, zones & share",
+                                "৬টি ম্যাপ • লাইন, জোন ও মার্কার এঁকে শেয়ার করুন"
+                            ),
+                            fontSize = 11.sp,
+                            color = Color(0xFFB3D2EC),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF00E5FF)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Open Rotation Mode",
+                            tint = Color(0xFF03111C),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // 3. Compact Feature Launch Row: Daily Free Spin + 6 AI Coaches + Diamond Top-Up
         item {
             Row(
@@ -412,93 +509,6 @@ fun HomeScreen(
             }
         }
 
-        // 3a. Rotation Plan — Free Fire Tactical Strategy Board Entry Card
-        item {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF071522),
-                shadowElevation = 4.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(1.2.dp, Color(0xFF00B8FF).copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                    .clickable { onRotationPlanClick() }
-                    .testTag("home_rotation_plan_card")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(Color(0xFF071524), Color(0xFF0B273F))
-                            )
-                        )
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF00B8FF).copy(alpha = 0.16f))
-                            .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Map,
-                            contentDescription = "Rotation Plan",
-                            tint = Color(0xFF00E5FF),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "NEW • TACTICAL BOARD",
-                            fontFamily = DisplayFontFamily,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF00E5FF),
-                            letterSpacing = 0.9.sp
-                        )
-                        Text(
-                            text = tr(lang, "Rotation Plan", "রোটেশন প্ল্যান"),
-                            fontFamily = DisplayFontFamily,
-                            fontSize = 16.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
-                        )
-                        Text(
-                            text = tr(
-                                lang,
-                                "6 FF maps • Draw lanes, safe zones & share PNG",
-                                "৬টি ম্যাপ • লাইন, জোন ও মার্কার এঁকে শেয়ার করুন"
-                            ),
-                            fontSize = 11.sp,
-                            color = Color(0xFFB3D2EC),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF00B8FF)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = Color(0xFF03111C),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
-        }
-
         // 3b. Community Quick-Access Strip (Seasonal Rank, Squads, Pro Stats, Fair Play, Tickets)
         item {
             Row(
@@ -509,7 +519,7 @@ fun HomeScreen(
             ) {
                 AssistChip(
                     onClick = onRotationPlanClick,
-                    label = { Text(tr(lang, "Rotation Plan", "রোটেশন প্ল্যান"), fontWeight = FontWeight.Bold) },
+                    label = { Text(tr(lang, "Rotation Mode", "রোটেশন মোড"), fontWeight = FontWeight.Bold) },
                     leadingIcon = { Icon(Icons.Rounded.Map, contentDescription = null, tint = Color(0xFF00B8FF), modifier = Modifier.size(18.dp)) },
                     modifier = Modifier.testTag("home_rotation_plan_chip")
                 )
@@ -556,8 +566,9 @@ fun HomeScreen(
             }
         }
 
-        // 4. 2-Column Tinted Game Mode Grid matching screenshot 3
-        val rows = modes.chunked(2)
+        // 4. 2-Column Tinted Game Mode Grid (Rotation Mode included as the very first mode card!)
+        val gridItems: List<GameModeDoc?> = listOf(null) + modes
+        val rows = gridItems.chunked(2)
         items(rows.size) { rowIdx ->
             val pair = rows[rowIdx]
             Row(
@@ -565,18 +576,116 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 pair.forEach { mode ->
-                    val matchCount = visibleTournaments.count { it.modeId == mode.id }
-                    GameModeCard(
-                        mode = mode,
-                        matchCount = matchCount,
-                        isDark = isDark,
-                        onClick = { onModeClick(mode) },
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (mode == null) {
+                        RotationModeGridCard(
+                            isDark = isDark,
+                            title = tr(lang, "Rotation Plan", "রোটেশন প্ল্যান"),
+                            subtitle = tr(lang, "6 Tactical Maps", "৬টি ট্যাকটিক্যাল ম্যাপ"),
+                            onClick = onRotationPlanClick,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        val matchCount = visibleTournaments.count { it.modeId == mode.id }
+                        GameModeCard(
+                            mode = mode,
+                            matchCount = matchCount,
+                            isDark = isDark,
+                            onClick = { onModeClick(mode) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
                 if (pair.size == 1) {
                     Spacer(Modifier.weight(1f))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RotationModeGridCard(
+    isDark: Boolean,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val footerBg = if (isDark) Color(0xFF0A2236) else Color(0xFFE0F7FF)
+    val subColor = if (isDark) Color(0xFF00E5FF) else Color(0xFF0284C7)
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 4.dp,
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.4.dp, Color(0xFF00B8FF).copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("mode_card_rotation_plan")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(124.dp)
+                    .background(Color(0xFF071522))
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.map_bermuda),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.25f), Color.Transparent, Color.Black.copy(alpha = 0.45f))
+                            )
+                        )
+                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xFF00E5FF),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = "NEW MODE",
+                        fontFamily = DisplayFontFamily,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF03111C),
+                        letterSpacing = 0.6.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(footerBg)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDark) Color.White else Color(0xFF0A1929),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = subColor,
+                    maxLines = 1
+                )
             }
         }
     }

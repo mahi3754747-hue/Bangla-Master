@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.appCheckCooldownRemainingSeconds
 import com.example.getAppCheckDiagnostic
 import com.example.isAppCheckRateLimited
+import com.example.markAppCheckRateLimitedIfNeeded
 import com.example.tryRefreshAppCheckTokenAsync
 import com.example.data.AppRuleItem
 import com.example.data.RulesConfig
@@ -14,6 +15,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ServerException
@@ -22,6 +24,7 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -40,8 +43,9 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
 private const val TAG = "AiCoachVM"
-private const val PRIMARY_TIMEOUT_MS = 16_000L
-private const val FALLBACK_TIMEOUT_MS = 24_000L
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val APP_CHECK_REFRESH_TIMEOUT_MS = 10_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|500|502|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -180,6 +184,8 @@ class AiCoachViewModel : ViewModel() {
     private var lastFailedPromptByPersona = mutableMapOf<String, String>()
     private val modelCache = mutableMapOf<String, Pair<GenerativeModel, GenerativeModel>>()
     private var liveRulesConfig: RulesConfig? = null
+    private var activeJob: Job? = null
+    private var activeRequestId: Long = 0L
 
     private fun formatRulesSection(label: String, list: List<AppRuleItem>): String {
         val clean = list.filter { it.title.isNotBlank() || it.body.isNotBlank() }
@@ -216,7 +222,7 @@ class AiCoachViewModel : ViewModel() {
         }.trim()
         return """
             You are the official AI guide for Bangla Master Esports Tournament App.
-            STRICT RULE: Whenever a user asks about app rules, match rules, room rules, fair play rules, or withdraw rules, answer strictly using ONLY the EXACT official rules below (do NOT alter, invent, contradict, or replace any rule text with generic assumptions). Reply in the same language as the user (Bengali or English).
+            STRICT RULE: Whenever a user asks about app rules, match rules, room rules, fair play rules, or withdraw rules, quote and answer strictly using ONLY the EXACT official rules text below. Preserve the exact Bengali wording written by Admin — do NOT translate Bengali rules into English unless the user explicitly asks for English, and do NOT alter, invent, contradict, or replace any rule text with generic assumptions.
 
             $officialRulesText
         """.trimIndent()
@@ -225,19 +231,22 @@ class AiCoachViewModel : ViewModel() {
     private fun modelsFor(persona: AiCoachPersona): Pair<GenerativeModel, GenerativeModel> =
         modelCache.getOrPut(persona.id) {
             val sys = content { text(buildSystemPrompt(persona)) }
-            val primary = Firebase.ai.generativeModel(
+            val aiClient = Firebase.ai(backend = GenerativeBackend.googleAI())
+            val primary = aiClient.generativeModel(
                 modelName = "gemini-4-hydrogen",
                 systemInstruction = sys,
                 generationConfig = generationConfig {
+                    maxOutputTokens = 2048
                     thinkingConfig = thinkingConfig {
                         thinkingLevel = ThinkingLevel.LOW
                     }
                 }
             )
-            val fallback = Firebase.ai.generativeModel(
+            val fallback = aiClient.generativeModel(
                 modelName = "gemini-3.5-flash-lite",
                 systemInstruction = sys,
                 generationConfig = generationConfig {
+                    maxOutputTokens = 2048
                     thinkingConfig = thinkingConfig {
                         thinkingLevel = ThinkingLevel.MINIMAL
                     }
@@ -247,19 +256,41 @@ class AiCoachViewModel : ViewModel() {
         }
 
     fun selectPersona(persona: AiCoachPersona) {
-        _selectedPersona.value = persona
-        _genState.value = AiGenState.Idle
+        if (_selectedPersona.value != persona) {
+            cancelGeneration()
+            _selectedPersona.value = persona
+        }
+        if (_genState.value is AiGenState.Error) {
+            _genState.value = AiGenState.Idle
+        }
+    }
+
+    fun cancelGeneration() {
+        activeRequestId++
+        activeJob?.cancel()
+        activeJob = null
+        if (_genState.value is AiGenState.Loading || _genState.value is AiGenState.Streaming) {
+            _genState.value = AiGenState.Idle
+        }
     }
 
     fun clearChat(persona: AiCoachPersona) {
+        if (_selectedPersona.value == persona) {
+            cancelGeneration()
+        }
         _messagesByPersona.update { map -> map - persona.id }
         lastFailedPromptByPersona.remove(persona.id)
-        _genState.value = AiGenState.Idle
+        if (_selectedPersona.value == persona) {
+            _genState.value = AiGenState.Idle
+        }
     }
 
     fun retryLastPrompt() {
         val persona = _selectedPersona.value
-        val last = lastFailedPromptByPersona[persona.id] ?: return
+        val existing = _messagesByPersona.value[persona.id].orEmpty()
+        val last = lastFailedPromptByPersona[persona.id]
+            ?: existing.lastOrNull()?.takeIf { it.isUser }?.text
+            ?: return
         if (isAppCheckRateLimited()) {
             val waitSec = appCheckCooldownRemainingSeconds().coerceAtLeast(1)
             _genState.value = AiGenState.Error(
@@ -269,19 +300,23 @@ class AiCoachViewModel : ViewModel() {
             )
             return
         }
-        sendPrompt(last, appendUserBubble = false)
+        sendPrompt(last, appendUserBubble = existing.lastOrNull()?.isUser != true)
     }
 
     private var warmedUpOnce = false
 
     /**
-     * Lazily fetches the cached Firebase App Check token once when entering AI Chat
-     * (never forces a refresh, so it never triggers reCAPTCHA rate-limit lockouts).
+     * Lazily fetches the cached Firebase App Check token once when entering AI Chat.
+     * Resets on failure so re-entering chat online retries cleanly without spamming reCAPTCHA.
      */
     fun warmUpAppCheck() {
         if (warmedUpOnce || isAppCheckRateLimited()) return
         warmedUpOnce = true
-        tryRefreshAppCheckTokenAsync(forceRefresh = false) { _, _ -> }
+        tryRefreshAppCheckTokenAsync(forceRefresh = false) { ok, _ ->
+            if (!ok) {
+                warmedUpOnce = false
+            }
+        }
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -304,7 +339,31 @@ class AiCoachViewModel : ViewModel() {
         return TRANSIENT_SERVER_ERROR_PHRASES.any { it in message }
     }
 
+    private fun sanitizeHistory(bubbles: List<AiChatBubble>): List<Content> {
+        val trimmed = bubbles.takeLast(12).filter { it.text.isNotBlank() }
+        val normalized = mutableListOf<AiChatBubble>()
+        for (b in trimmed) {
+            if (normalized.isEmpty()) {
+                // Gemini chat history should begin with a user turn.
+                if (b.isUser) normalized.add(b)
+            } else if (normalized.last().isUser == b.isUser) {
+                val prev = normalized.removeAt(normalized.lastIndex)
+                normalized.add(prev.copy(text = "${prev.text}\n${b.text}"))
+            } else {
+                normalized.add(b)
+            }
+        }
+        // History passed into startChat must end with a model turn before sendMessageStream(prompt).
+        if (normalized.lastOrNull()?.isUser == true) {
+            normalized.removeAt(normalized.lastIndex)
+        }
+        return normalized.map { bubble ->
+            content(if (bubble.isUser) "user" else "model") { text(bubble.text) }
+        }
+    }
+
     private suspend fun <T> runWithFallback(
+        reqId: Long,
         primary: GenerativeModel,
         fallback: GenerativeModel,
         block: suspend (GenerativeModel) -> T
@@ -314,13 +373,17 @@ class AiCoachViewModel : ViewModel() {
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Primary model timed out; falling back to fast model", e)
-            _genState.value = AiGenState.Loading("নেটওয়ার্ক ধীর! দ্রুত ব্যাকআপ AI মডেলে চেষ্টা হচ্ছে...")
+            if (reqId == activeRequestId) {
+                _genState.value = AiGenState.Loading("নেটওয়ার্ক ধীর! দ্রুত ব্যাকআপ AI মডেলে চেষ্টা হচ্ছে...")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) throw e
             Log.w(TAG, "Primary model hit transient failure; falling back to fast model", e)
-            _genState.value = AiGenState.Loading("দ্রুত ব্যাকআপ AI মডেলে পুনরায় চেষ্টা হচ্ছে...")
+            if (reqId == activeRequestId) {
+                _genState.value = AiGenState.Loading("দ্রুত ব্যাকআপ AI মডেলে পুনরায় চেষ্টা হচ্ছে...")
+            }
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
@@ -333,13 +396,11 @@ class AiCoachViewModel : ViewModel() {
         val persona = _selectedPersona.value
         val existing = _messagesByPersona.value[persona.id].orEmpty()
         val historySource = if (appendUserBubble) existing else existing.dropLast(1)
-        val historyContent: List<Content> = historySource.takeLast(12).map { bubble ->
-            content(if (bubble.isUser) "user" else "model") { text(bubble.text) }
-        }
+        val historyContent: List<Content> = sanitizeHistory(historySource)
 
         if (appendUserBubble) {
             val userBubble = AiChatBubble(
-                id = "u_${System.currentTimeMillis()}",
+                id = "u_${System.currentTimeMillis()}_${existing.size}",
                 isUser = true,
                 text = prompt
             )
@@ -348,19 +409,24 @@ class AiCoachViewModel : ViewModel() {
             }
         }
         lastFailedPromptByPersona[persona.id] = prompt
-        _genState.value = AiGenState.Loading("সর্বোত্তম AI মডেলে সংযোগ হচ্ছে...")
 
-        viewModelScope.launch {
+        val reqId = ++activeRequestId
+        _genState.value = AiGenState.Loading("AI উত্তর তৈরি করছে...")
+
+        activeJob?.cancel()
+        activeJob = viewModelScope.launch {
             suspend fun executeChat(): String {
                 val (primary, fallback) = modelsFor(persona)
-                return runWithFallback(primary, fallback) { model ->
+                return runWithFallback(reqId, primary, fallback) { model ->
                     val chat = model.startChat(history = historyContent)
                     val buffer = StringBuilder()
                     chat.sendMessageStream(prompt).collect { chunk ->
                         val delta = chunk.text
                         if (!delta.isNullOrEmpty()) {
                             buffer.append(delta)
-                            _genState.value = AiGenState.Streaming(buffer.toString())
+                            if (reqId == activeRequestId) {
+                                _genState.value = AiGenState.Streaming(buffer.toString())
+                            }
                         }
                     }
                     buffer.toString()
@@ -370,29 +436,39 @@ class AiCoachViewModel : ViewModel() {
             try {
                 if (isAppCheckRateLimited()) {
                     val waitSec = appCheckCooldownRemainingSeconds().coerceAtLeast(1)
-                    _genState.value = AiGenState.Error(
-                        message = "অনেকবার চেষ্টা করার কারণে Firebase App Check সাময়িকভাবে বিরতি দিয়েছে।\nদয়া করে ${waitSec} সেকেন্ড অপেক্ষা করে 'আবার চেষ্টা করুন' চাপুন।\n\nস্ট্যাটাস: ${getAppCheckDiagnostic()}",
-                        isRateLimited = true,
-                        retryAfterSec = waitSec
-                    )
+                    if (reqId == activeRequestId) {
+                        _genState.value = AiGenState.Error(
+                            message = "অনেকবার চেষ্টা করার কারণে Firebase App Check সাময়িকভাবে বিরতি দিয়েছে।\nদয়া করে ${waitSec} সেকেন্ড অপেক্ষা করে 'আবার চেষ্টা করুন' চাপুন।\n\nস্ট্যাটাস: ${getAppCheckDiagnostic()}",
+                            isRateLimited = true,
+                            retryAfterSec = waitSec
+                        )
+                    }
                     return@launch
                 }
 
                 val finalReply = try {
                     executeChat()
                 } catch (firstErr: Exception) {
+                    if (firstErr is CancellationException) throw firstErr
                     val rawFirst = firstErr.localizedMessage.orEmpty()
+                    markAppCheckRateLimitedIfNeeded(rawFirst)
                     val isAppCheckErr = rawFirst.contains("app check", ignoreCase = true) ||
                         rawFirst.contains("403") ||
                         rawFirst.contains("attestation", ignoreCase = true)
                     if (isAppCheckErr && !isAppCheckRateLimited() && !rawFirst.contains("too many attempts", ignoreCase = true)) {
-                        // Use cached token check (never force-refresh immediately on failure) to prevent hammering reCAPTCHA.
-                        val ready = suspendCancellableCoroutine<Boolean> { cont ->
-                            tryRefreshAppCheckTokenAsync(forceRefresh = false) { ok, _ ->
-                                if (cont.isActive) cont.resume(ok)
-                            }
+                        if (reqId == activeRequestId) {
+                            _genState.value = AiGenState.Loading("সিকিউরিটি টোকেন রিফ্রেশ হচ্ছে...")
                         }
-                        if (ready) {
+                        val ready = runCatching {
+                            withTimeout(APP_CHECK_REFRESH_TIMEOUT_MS) {
+                                suspendCancellableCoroutine<Boolean> { cont ->
+                                    tryRefreshAppCheckTokenAsync(forceRefresh = true) { ok, _ ->
+                                        if (cont.isActive) cont.resume(ok)
+                                    }
+                                }
+                            }
+                        }.getOrDefault(false)
+                        if (ready && reqId == activeRequestId) {
                             modelCache.remove(persona.id)
                             executeChat()
                         } else {
@@ -402,6 +478,7 @@ class AiCoachViewModel : ViewModel() {
                         throw firstErr
                     }
                 }
+                if (reqId != activeRequestId) return@launch
                 if (finalReply.isNotBlank()) {
                     lastFailedPromptByPersona.remove(persona.id)
                     val aiBubble = AiChatBubble(
@@ -415,16 +492,20 @@ class AiCoachViewModel : ViewModel() {
                     }
                     _genState.value = AiGenState.Idle
                 } else {
-                    _genState.value = AiGenState.Error("AI থেকে খালি উত্তর এসেছে। আবার চেষ্টা করুন।")
+                    _genState.value = AiGenState.Error("AI এই প্রশ্নের উত্তর তৈরি করতে পারেনি। অন্যভাবে লিখে আবার চেষ্টা করুন।")
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "AI request timed out", e)
-                _genState.value = AiGenState.Error("সময় শেষ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।")
+                if (reqId == activeRequestId) {
+                    _genState.value = AiGenState.Error("সময় শেষ হয়েছে। ইন্টারনেট স্পিড চেক করে আবার চেষ্টা করুন।")
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Firebase AI generation failed", e)
+                if (reqId != activeRequestId) return@launch
                 val raw = e.localizedMessage.orEmpty()
+                markAppCheckRateLimitedIfNeeded(raw)
                 val diag = getAppCheckDiagnostic()
                 val isRateLimited = isAppCheckRateLimited() ||
                     raw.contains("too many attempts", ignoreCase = true) ||
@@ -435,8 +516,14 @@ class AiCoachViewModel : ViewModel() {
                     isRateLimited -> {
                         "অনেকবার চেষ্টা করার কারণে Firebase App Check সাময়িকভাবে বিরতি দিয়েছে।\nদয়া করে প্রায় ${waitSec} সেকেন্ড অপেক্ষা করে নিচের বাটন থেকে আবার চেষ্টা করুন।\n\nস্ট্যাটাস: $diag"
                     }
-                    raw.contains("app check", ignoreCase = true) || raw.contains("403") -> {
+                    raw.contains("app check", ignoreCase = true) || raw.contains("403") || raw.contains("attestation", ignoreCase = true) -> {
                         "AI চালু করতে App Check যাচাই ব্যর্থ হয়েছে।\nস্ট্যাটাস: $diag\n\nসমাধান:\n১) এই APK-এর SHA-1 ও SHA-256 কী Firebase Console-এ যোগ করুন।\n২) Firebase Console → App Check-এ reCAPTCHA Enterprise (com.aistudio.banglamaster.kqzvpr) চালু রাখুন।"
+                    }
+                    raw.contains("429") || raw.contains("quota", ignoreCase = true) || raw.contains("resource exhausted", ignoreCase = true) -> {
+                        "AI সার্ভার এখন খুব ব্যস্ত। কয়েক সেকেন্ড পর আবার চেষ্টা করুন।"
+                    }
+                    raw.contains("404") || raw.contains("not found", ignoreCase = true) -> {
+                        "AI মডেল এখন সাময়িকভাবে পাওয়া যাচ্ছে না। কিছুক্ষণ পর আবার চেষ্টা করুন।"
                     }
                     raw.contains("timeout", ignoreCase = true) ||
                         raw.contains("timed out", ignoreCase = true) ||
@@ -448,8 +535,11 @@ class AiCoachViewModel : ViewModel() {
                         e is UnknownHostException || e is ConnectException -> {
                         "ইন্টারনেট সংযোগ পাওয়া যায়নি। ডাটা বা Wi-Fi চালু করে আবার চেষ্টা করুন।"
                     }
+                    raw.contains("safety", ignoreCase = true) || raw.contains("blocked", ignoreCase = true) -> {
+                        "এই প্রশ্নটি সেফটি ফিল্টারের কারণে আটকে গেছে। অন্যভাবে লিখে আবার চেষ্টা করুন।"
+                    }
                     else -> {
-                        raw.ifBlank { "AI কানেকশন সমস্যা হয়েছে। ইন্টারনেট চেক করে আবার চেষ্টা করুন।" }
+                        "AI সংযোগে সমস্যা হয়েছে। ইন্টারনেট চেক করে আবার চেষ্টা করুন।\n(${raw.take(120)})"
                     }
                 }
                 _genState.value = AiGenState.Error(
@@ -457,6 +547,10 @@ class AiCoachViewModel : ViewModel() {
                     isRateLimited = isRateLimited,
                     retryAfterSec = if (isRateLimited) waitSec else 0
                 )
+            } finally {
+                if (reqId == activeRequestId) {
+                    activeJob = null
+                }
             }
         }
     }
